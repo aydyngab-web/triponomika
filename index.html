@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Трипономика — карта и калькулятор</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<style>
+:root{--bg:#073D40;--bg2:#0B4D51;--card:#0E5A5F;--gold:#E8B75D;--wish:#3FB8AF;--text:#F3EFE6;--muted:#A9C4C2;--line:#1E6B70;--sea:#05302F;--land:#2A6E72}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+header{padding:14px 16px 6px;display:flex;align-items:center;gap:10px}
+header .logo{width:30px;height:30px;border-radius:50%;background:var(--gold);color:var(--bg);display:grid;place-items:center;font-weight:800}
+header h1{font-size:17px;margin:0}
+nav{display:flex;gap:6px;padding:6px 12px;position:sticky;top:0;background:var(--bg);z-index:5}
+nav button{flex:1;padding:9px 4px;border:1px solid var(--line);background:var(--bg2);color:var(--muted);border-radius:12px;font-size:14px}
+nav button.on{background:var(--gold);color:var(--bg);border-color:var(--gold);font-weight:700}
+section{display:none;padding:8px 12px 90px}
+section.on{display:block}
+.card{background:var(--bg2);border:1px solid var(--line);border-radius:16px;padding:12px;margin:10px 0}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.stats b{display:block;font-size:22px;color:var(--gold)}
+.stats span{font-size:12px;color:var(--muted)}
+.level{text-align:center;margin-top:8px;font-weight:700}
+.level small{display:block;color:var(--muted);font-weight:400}
+#globe{width:100%;aspect-ratio:1/1;max-height:440px;display:block;margin:0 auto;touch-action:none}
+.country{stroke:var(--bg);stroke-width:.5;cursor:pointer}
+.legend{display:flex;justify-content:center;gap:14px;font-size:13px;color:var(--muted)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.row{display:flex;gap:8px;align-items:center}
+input,select{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--sea);color:var(--text);font-size:15px}
+label{font-size:13px;color:var(--muted);display:block;margin:8px 0 4px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn{display:block;width:100%;padding:12px;border:0;border-radius:12px;background:var(--gold);color:var(--bg);font-weight:700;font-size:15px;margin-top:10px;text-align:center;text-decoration:none}
+.btn.ghost{background:transparent;color:var(--gold);border:1px solid var(--gold)}
+.list{max-height:320px;overflow:auto;margin-top:8px}
+.item{display:flex;justify-content:space-between;align-items:center;padding:9px 4px;border-bottom:1px solid var(--line)}
+.chips{display:flex;gap:6px}
+.chip{padding:5px 9px;border-radius:999px;border:1px solid var(--line);font-size:12px;color:var(--muted);background:transparent}
+.chip.v{background:var(--gold);color:var(--bg);border-color:var(--gold)}
+.chip.w{background:var(--wish);color:var(--bg);border-color:var(--wish)}
+h3{margin:4px 0 6px;font-size:15px}
+.big{font-size:26px;color:var(--gold);font-weight:800}
+.muted{color:var(--muted);font-size:13px}
+.ad{font-size:11px;color:var(--muted);margin-top:6px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--gold);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:700;display:none;z-index:9;max-width:90%;text-align:center}
+.reg h4{margin:12px 0 4px;color:var(--gold);font-size:14px}
+.reg .item{cursor:pointer}
+.mark{width:22px;height:22px;border-radius:6px;border:2px solid var(--line);display:grid;place-items:center;font-size:13px}
+.mark.v{background:var(--gold);border-color:var(--gold);color:var(--bg)}
+.person{display:grid;grid-template-columns:1fr 110px 34px;gap:6px;margin-bottom:6px}
+.x{background:transparent;border:1px solid var(--line);color:var(--muted);border-radius:10px}
+</style>
+</head>
+<body>
+<header><div class="logo">Т</div><h1>Трипономика</h1></header>
+<nav>
+  <button data-t="map" class="on">🌍 Карта</button>
+  <button data-t="reg">🇷🇺 Регионы</button>
+  <button data-t="calc">🧮 Калькулятор</button>
+</nav>
+
+<section id="map" class="on">
+  <div class="card">
+    <div class="stats">
+      <div><b id="sV">0</b><span>стран посетил</span></div>
+      <div><b id="sR">0</b><span>регионов России</span></div>
+      <div><b id="sP">0%</b><span>мира</span></div>
+    </div>
+    <div class="level" id="lvl"></div>
+  </div>
+  <svg id="globe"></svg>
+  <div class="legend"><span><i class="dot" style="background:var(--gold)"></i>был</span><span><i class="dot" style="background:var(--wish)"></i>хочу</span><span class="muted">крутите глобус, нажмите на страну</span></div>
+  <div class="row" style="margin-top:8px">
+    <button class="btn ghost" id="flat" style="margin:0">🗺 Плоская карта</button>
+    <button class="btn" id="share" style="margin:0">📤 Поделиться</button>
+  </div>
+  <div class="card">
+    <h3>Найти страну</h3>
+    <input id="q" placeholder="Например: Турция">
+    <div class="list" id="clist"></div>
+  </div>
+  <div class="card" id="wishCard" style="display:none">
+    <h3>Хочу поехать</h3>
+    <div id="wishList"></div>
+  </div>
+</section>
+
+<section id="reg">
+  <div class="card"><div class="big"><span id="rCount">0</span> <span style="font-size:16px">регионов</span></div>
+  <div class="muted">Отмечайте регионы России, где уже были. Нажмите на название.</div></div>
+  <input id="rq" placeholder="Поиск региона">
+  <div class="reg" id="rlist"></div>
+</section>
+
+<section id="calc">
+  <div class="card">
+    <h3>💰 Бюджет поездки</h3>
+    <div class="grid2">
+      <div><label>Дней</label><input id="cDays" type="number" min="1" value="5" inputmode="numeric"></div>
+      <div><label>Человек</label><input id="cPeople" type="number" min="1" value="2" inputmode="numeric"></div>
+    </div>
+    <label>Билеты туда-обратно на всех, ₽</label><input id="cTickets" type="number" min="0" inputmode="numeric" placeholder="0">
+    <div class="grid2">
+      <div><label>Жильё за ночь, ₽</label><input id="cHotel" type="number" min="0" inputmode="numeric" placeholder="0"></div>
+      <div><label>Ночей</label><input id="cNights" type="number" min="0" inputmode="numeric" placeholder="4"></div>
+    </div>
+    <label>Еда в день на человека, ₽</label><input id="cFood" type="number" min="0" inputmode="numeric" placeholder="0">
+    <label>Экскурсии и развлечения на всех, ₽</label><input id="cFun" type="number" min="0" inputmode="numeric" placeholder="0">
+    <label>Страховка, трансферы, прочее на всех, ₽</label><input id="cOther" type="number" min="0" inputmode="numeric" placeholder="0">
+    <div class="card" style="background:var(--sea);margin-bottom:0">
+      <div class="muted">Вся поездка</div><div class="big" id="cTotal">0 ₽</div>
+      <div class="grid2" style="margin-top:6px"><div><div class="muted">на человека</div><b id="cPer">0 ₽</b></div><div><div class="muted">в день</div><b id="cDay">0 ₽</b></div></div>
+      <div class="muted" style="margin-top:6px">+10% на непредвиденное: <b id="cReserve">0 ₽</b></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>🐷 Копилка на поездку</h3>
+    <label>Когда едете</label><input id="cDate" type="date">
+    <label>Уже отложено, ₽</label><input id="cSaved" type="number" min="0" inputmode="numeric" placeholder="0">
+    <p id="cSaveOut" class="muted"></p>
+    <a class="btn ghost" id="depositLink" target="_blank">Копить на поездку под проценты</a>
+    <div class="ad" id="depositAd"></div>
+  </div>
+
+  <div class="card">
+    <h3>💱 Валюта (курс ЦБ)</h3>
+    <div class="grid2">
+      <div><label>Сумма, ₽</label><input id="fxRub" type="number" min="0" inputmode="numeric"></div>
+      <div><label>Валюта</label><select id="fxCur"></select></div>
+    </div>
+    <p class="big" id="fxOut" style="font-size:20px"></p>
+    <div class="muted" id="fxNote"></div>
+  </div>
+
+  <div class="card">
+    <h3>🤝 Делим расходы</h3>
+    <div class="muted">Кто сколько заплатил в поездке — посчитаем, кто кому должен.</div>
+    <div id="people" style="margin-top:8px"></div>
+    <button class="btn ghost" id="addP">+ Добавить человека</button>
+    <div id="splitOut" style="margin-top:10px"></div>
+  </div>
+</section>
+<div id="toast"></div>
+<script>
+const NAMES = {"533":"Аруба","4":"Афганистан","24":"Ангола","660":"Ангилья","248":"Аландские острова","8":"Албания","20":"Андорра","784":"Объединённые Арабские Эмираты","32":"Аргентина","51":"Армения","16":"Американское Самоа","10":"Антарктида","260":"Французские Южные и Антарктические территории","28":"Антигуа и Барбуда","36":"Австралия","40":"Австрия","31":"Азербайджан","108":"Бурунди","56":"Бельгия","204":"Бенин","854":"Буркина-Фасо","50":"Бангладеш","100":"Болгария","48":"Бахрейн","44":"Багамские Острова","70":"Босния и Герцеговина","652":"Сен-Бартелеми","654":"Острова Святой Елены, Вознесения и Тристан-да-Кунья","112":"Беларусь","84":"Белиз","60":"Бермудские Острова","68":"Боливия","535":"Карибские Нидерланды","76":"Бразилия","52":"Барбадос","96":"Бруней","64":"Бутан","74":"Остров Буве","72":"Ботсвана","140":"Центральноафриканская Республика","124":"Канада","166":"Кокосовые острова","756":"Швейцария","152":"Чили","156":"Китай","384":"Кот-д’Ивуар","120":"Камерун","180":"Демократическая Республика Конго","178":"Республика Конго","184":"Острова Кука","170":"Колумбия","174":"Коморы","132":"Кабо-Верде","188":"Коста-Рика","192":"Куба","531":"Кюрасао","162":"Остров Рождества","136":"Каймановы острова","196":"Кипр","203":"Чехия","276":"Германия","262":"Джибути","212":"Доминика","208":"Дания","214":"Доминиканская Республика","12":"Алжир","218":"Эквадор","818":"Египет","232":"Эритрея","732":"Западная Сахара","724":"Испания","233":"Эстония","231":"Эфиопия","246":"Финляндия","242":"Фиджи","238":"Фолклендские острова","250":"Франция","234":"Фарерские острова","583":"Федеративные Штаты Микронезии","266":"Габон","826":"Великобритания","268":"Грузия","831":"Гернси","288":"Гана","292":"Гибралтар","324":"Гвинея","312":"Гваделупа","270":"Гамбия","624":"Гвинея-Бисау","226":"Экваториальная Гвинея","300":"Греция","308":"Гренада","304":"Гренландия","320":"Гватемала","254":"Французская Гвиана","316":"Гуам","328":"Гайана","344":"Гонконг","334":"Остров Херд и острова Макдональд","340":"Гондурас","191":"Хорватия","332":"Гаити","348":"Венгрия","360":"Индонезия","833":"Остров Мэн","356":"Индия","86":"Британская территория в Индийском океане","372":"Ирландия","364":"Иран","368":"Ирак","352":"Исландия","376":"Израиль","380":"Италия","388":"Ямайка","832":"Джерси","400":"Иордания","392":"Япония","398":"Казахстан","404":"Кения","417":"Киргизия","116":"Камбоджа","296":"Кирибати","659":"Сент-Китс и Невис","410":"Южная Корея","414":"Кувейт","418":"Лаос","422":"Ливан","430":"Либерия","434":"Ливия","662":"Сент-Люсия","438":"Лихтенштейн","144":"Шри-Ланка","426":"Лесото","440":"Литва","442":"Люксембург","428":"Латвия","446":"Макао","663":"Сен-Мартен","504":"Марокко","492":"Монако","498":"Молдавия","450":"Мадагаскар","462":"Мальдивы","484":"Мексика","584":"Маршалловы Острова","807":"Северная Македония","466":"Мали","470":"Мальта","104":"Мьянма","499":"Черногория","496":"Монголия","580":"Северные Марианские острова","508":"Мозамбик","478":"Мавритания","500":"Монтсеррат","474":"Мартиника","480":"Маврикий","454":"Малави","458":"Малайзия","175":"Майотта","516":"Намибия","540":"Новая Каледония","562":"Нигер","574":"Норфолк","566":"Нигерия","558":"Никарагуа","570":"Ниуэ","528":"Нидерланды","578":"Норвегия","524":"Непал","520":"Науру","554":"Новая Зеландия","512":"Оман","586":"Пакистан","591":"Панама","612":"Острова Питкэрн","604":"Перу","608":"Филиппины","585":"Палау","598":"Папуа — Новая Гвинея","616":"Польша","630":"Пуэрто-Рико","408":"Северная Корея","620":"Португалия","600":"Парагвай","275":"Палестина","258":"Французская Полинезия","634":"Катар","638":"Реюньон","642":"Румыния","643":"Россия","646":"Руанда","682":"Саудовская Аравия","729":"Судан","686":"Сенегал","702":"Сингапур","239":"Южная Георгия и Южные Сандвичевы острова","744":"Шпицберген и Ян-Майен","90":"Соломоновы Острова","694":"Сьерра-Леоне","222":"Сальвадор","674":"Сан-Марино","706":"Сомали","666":"Сен-Пьер и Микелон","688":"Сербия","728":"Южный Судан","678":"Сан-Томе и Принсипи","740":"Суринам","703":"Словакия","705":"Словения","752":"Швеция","748":"Свазиленд","534":"Синт-Мартен","690":"Сейшельские Острова","760":"Сирия","796":"Теркс и Кайкос","148":"Чад","768":"Того","764":"Таиланд","762":"Таджикистан","772":"Токелау","795":"Туркмения","626":"Восточный Тимор","776":"Тонга","780":"Тринидад и Тобаго","788":"Тунис","792":"Турция","798":"Тувалу","158":"Тайвань","834":"Танзания","800":"Уганда","804":"Украина","581":"Внешние малые острова США","858":"Уругвай","840":"Соединённые Штаты Америки","860":"Узбекистан","336":"Ватикан","670":"Сент-Винсент и Гренадины","862":"Венесуэла","92":"Британские Виргинские острова","850":"Виргинские Острова","704":"Вьетнам","548":"Вануату","876":"Уоллис и Футуна","882":"Самоа","887":"Йемен","710":"Южно-Африканская Республика","894":"Замбия","716":"Зимбабве"};
+const REGIONS = [["Центральный", ["Москва", "Московская область", "Белгородская область", "Брянская область", "Владимирская область", "Воронежская область", "Ивановская область", "Калужская область", "Костромская область", "Курская область", "Липецкая область", "Орловская область", "Рязанская область", "Смоленская область", "Тамбовская область", "Тверская область", "Тульская область", "Ярославская область"]], ["Северо-Западный", ["Санкт-Петербург", "Ленинградская область", "Республика Карелия", "Республика Коми", "Архангельская область", "Ненецкий АО", "Вологодская область", "Калининградская область", "Мурманская область", "Новгородская область", "Псковская область"]], ["Южный", ["Краснодарский край", "Республика Адыгея", "Республика Калмыкия", "Республика Крым", "Севастополь", "Астраханская область", "Волгоградская область", "Ростовская область"]], ["Северо-Кавказский", ["Республика Дагестан", "Республика Ингушетия", "Кабардино-Балкарская Республика", "Карачаево-Черкесская Республика", "Республика Северная Осетия — Алания", "Чеченская Республика", "Ставропольский край"]], ["Приволжский", ["Республика Башкортостан", "Республика Марий Эл", "Республика Мордовия", "Республика Татарстан", "Удмуртская Республика", "Чувашская Республика", "Пермский край", "Кировская область", "Нижегородская область", "Оренбургская область", "Пензенская область", "Самарская область", "Саратовская область", "Ульяновская область"]], ["Уральский", ["Курганская область", "Свердловская область", "Тюменская область", "Ханты-Мансийский АО — Югра", "Ямало-Ненецкий АО", "Челябинская область"]], ["Сибирский", ["Республика Алтай", "Республика Тыва", "Республика Хакасия", "Алтайский край", "Красноярский край", "Иркутская область", "Кемеровская область — Кузбасс", "Новосибирская область", "Омская область", "Томская область"]], ["Дальневосточный", ["Республика Саха (Якутия)", "Республика Бурятия", "Забайкальский край", "Камчатский край", "Приморский край", "Хабаровский край", "Амурская область", "Магаданская область", "Сахалинская область", "Еврейская АО", "Чукотский АО"]]];
+const tg = window.Telegram && Telegram.WebApp && Telegram.WebApp.initData ? Telegram.WebApp : null;
+if (tg) { tg.ready(); tg.expand(); try { tg.setHeaderColor('#073D40'); tg.setBackgroundColor('#073D40'); } catch (e) {} }
+const BOT = 'triponomika_bot';
+const DEPOSIT = {link: 'https://trk.ppdu.ru/click?uid=374945&oid=1912&erid=2SDnjcaGMJR&siteId=31535',
+  ad: 'Реклама. Банк ГПБ (АО), ИНН 7744001497, erid: 2SDnjcaGMJR. Вклад «Новые деньги»: ставка от 5,3% до 13,5% годовых в зависимости от срока и надбавки, мин. сумма онлайн 15 тыс. ₽, без пополнения и снятия. Подробнее на gazprombank.ru'};
+
+// ---------- хранилище: облако Telegram, вне Telegram — браузер ----------
+const store = {
+  get(k) { return new Promise(r => { if (tg && tg.CloudStorage) tg.CloudStorage.getItem(k, (e, v) => r(e ? '' : (v || ''))); else { try { r(localStorage.getItem('tp_' + k) || ''); } catch (e) { r(''); } } }); },
+  set(k, v) { if (tg && tg.CloudStorage) tg.CloudStorage.setItem(k, v); else { try { localStorage.setItem('tp_' + k, v); } catch (e) {} } }
+};
+const S = {v: new Set(), w: new Set(), r: new Set()};
+const save = k => store.set(k, [...S[k]].join(','));
+const toast = t => { const el = document.getElementById('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 1800); };
+const haptic = () => { try { tg && tg.HapticFeedback.impactOccurred('light'); } catch (e) {} };
+const fmt = n => (Math.round(n) || 0).toLocaleString('ru-RU') + ' ₽';
+const openTg = url => tg ? tg.openTelegramLink(url) : window.open(url, '_blank');
+
+// ---------- вкладки ----------
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === b.dataset.t));
+});
+
+// ---------- уровни ----------
+const LEVELS = [[0, 'Мечтатель', 'отметьте первую страну'], [1, 'Новичок', 'до «Путешественника» — 3 страны'], [3, 'Путешественник', 'до «Исследователя» — 6 стран'],
+  [6, 'Исследователь', 'до «Покорителя» — 11 стран'], [11, 'Покоритель', 'до «Гражданина мира» — 21 страна'], [21, 'Гражданин мира', 'вы видели больше многих!']];
+function updStats() {
+  const v = S.v.size, r = S.r.size;
+  document.getElementById('sV').textContent = v;
+  document.getElementById('sR').textContent = r;
+  document.getElementById('sP').textContent = Math.round(v / 195 * 100) + '%';
+  document.getElementById('rCount').textContent = r;
+  const l = LEVELS.filter(x => v >= x[0]).pop();
+  document.getElementById('lvl').innerHTML = '🏅 ' + l[1] + '<small>' + l[2] + '</small>';
+  const wc = document.getElementById('wishCard'), wl = document.getElementById('wishList');
+  wc.style.display = S.w.size ? 'block' : 'none';
+  wl.innerHTML = '';
+  [...S.w].forEach(id => {
+    const d = document.createElement('div'); d.className = 'item';
+    d.innerHTML = '<span>' + (NAMES[id] || id) + '</span>';
+    const b = document.createElement('button'); b.className = 'chip w'; b.textContent = 'Спланировать ✈️';
+    b.onclick = () => openTg('https://t.me/' + BOT + '?start=c' + id);
+    d.appendChild(b); wl.appendChild(d);
+  });
+}
+
+// ---------- глобус ----------
+const svg = d3.select('#globe');
+let W = 400, proj, path, ortho = true, rot = [-100, -45], feats = [];
+const color = id => S.v.has(id) ? 'var(--gold)' : S.w.has(id) ? 'var(--wish)' : 'var(--land)';
+function draw() {
+  W = document.getElementById('globe').clientWidth || 400;
+  const H = ortho ? W : W * 0.6;
+  svg.attr('viewBox', `0 0 ${W} ${H}`).style('aspect-ratio', ortho ? '1/1' : '5/3');
+  proj = ortho ? d3.geoOrthographic().scale(W / 2.1).translate([W / 2, H / 2]).rotate(rot).clipAngle(90)
+               : d3.geoNaturalEarth1().fitSize([W, H], {type: 'Sphere'});
+  path = d3.geoPath(proj);
+  svg.selectAll('*').remove();
+  svg.append('path').datum({type: 'Sphere'}).attr('d', path).attr('fill', 'var(--sea)');
+  svg.append('g').selectAll('path').data(feats).join('path').attr('class', 'country')
+    .attr('d', path).attr('fill', d => color(d.id)).on('click', (ev, d) => cycle(d.id));
+}
+function recolor() { svg.selectAll('.country').attr('fill', d => color(d.id)); }
+function cycle(id) {
+  haptic();
+  const n = NAMES[id] || id;
+  if (S.v.has(id)) { S.v.delete(id); S.w.add(id); toast(n + ': хочу поехать 💙'); }
+  else if (S.w.has(id)) { S.w.delete(id); toast(n + ': отметка снята'); }
+  else { S.v.add(id); toast(n + ': был ✨'); }
+  save('v'); save('w'); recolor(); updStats(); renderList();
+}
+svg.call(d3.drag().clickDistance(6).on('drag', ev => {
+  if (!ortho) return;
+  rot = [rot[0] + ev.dx * 0.4, Math.max(-80, Math.min(80, rot[1] - ev.dy * 0.4))];
+  proj.rotate(rot); svg.selectAll('path').attr('d', path);
+}));
+document.getElementById('flat').onclick = e => { ortho = !ortho; e.target.textContent = ortho ? '🗺 Плоская карта' : '🌍 Глобус'; draw(); };
+window.addEventListener('resize', draw);
+
+// ---------- список стран ----------
+function chip(id, k, label) {
+  const b = document.createElement('button'); b.className = 'chip' + (S[k].has(id) ? ' ' + k : ''); b.textContent = label;
+  b.onclick = () => { haptic(); const o = k === 'v' ? 'w' : 'v'; if (S[k].has(id)) S[k].delete(id); else { S[k].add(id); S[o].delete(id); }
+    save('v'); save('w'); recolor(); updStats(); renderList(); };
+  return b;
+}
+function renderList() {
+  const q = document.getElementById('q').value.trim().toLowerCase(), box = document.getElementById('clist');
+  box.innerHTML = '';
+  if (!q) { box.innerHTML = '<div class="muted" style="padding:6px">Мелкие страны удобнее отмечать здесь</div>'; return; }
+  Object.entries(NAMES).filter(([id, n]) => n.toLowerCase().includes(q)).slice(0, 30).forEach(([id, n]) => {
+    const d = document.createElement('div'); d.className = 'item'; d.innerHTML = '<span>' + n + '</span>';
+    const c = document.createElement('div'); c.className = 'chips'; c.append(chip(id, 'v', 'был'), chip(id, 'w', 'хочу'));
+    d.appendChild(c); box.appendChild(d);
+  });
+}
+document.getElementById('q').oninput = renderList;
+
+// ---------- поделиться ----------
+document.getElementById('share').onclick = () => {
+  const l = LEVELS.filter(x => S.v.size >= x[0]).pop()[1];
+  const text = `Моя карта путешествий: ${S.v.size} стран и ${S.r.size} регионов России 🌍 Звание — «${l}». А вы где были? Отметьте свои в Трипономике`;
+  openTg('https://t.me/share/url?url=' + encodeURIComponent('https://t.me/' + BOT + '?start=map') + '&text=' + encodeURIComponent(text));
+};
+
+// ---------- регионы ----------
+function renderRegions() {
+  const q = document.getElementById('rq').value.trim().toLowerCase(), box = document.getElementById('rlist');
+  box.innerHTML = '';
+  REGIONS.forEach(([fd, list]) => {
+    const items = list.map((n, i) => [fd + i, n]).filter(([, n]) => !q || n.toLowerCase().includes(q));
+    if (!items.length) return;
+    const h = document.createElement('h4'); h.textContent = fd; box.appendChild(h);
+    items.forEach(([id, n]) => {
+      const d = document.createElement('div'); d.className = 'item';
+      d.innerHTML = '<span>' + n + '</span><span class="mark' + (S.r.has(id) ? ' v' : '') + '">' + (S.r.has(id) ? '✓' : '') + '</span>';
+      d.onclick = () => { haptic(); S.r.has(id) ? S.r.delete(id) : S.r.add(id); save('r'); updStats(); renderRegions(); };
+      box.appendChild(d);
+    });
+  });
+}
+document.getElementById('rq').oninput = renderRegions;
+
+// ---------- калькулятор ----------
+const num = id => Math.max(0, parseFloat(document.getElementById(id).value) || 0);
+const CALC_FIELDS = ['cDays', 'cPeople', 'cTickets', 'cHotel', 'cNights', 'cFood', 'cFun', 'cOther', 'cDate', 'cSaved', 'fxRub', 'fxCur'];
+let people = [['Я', ''], ['Друг', '']];
+function calc() {
+  const days = Math.max(1, num('cDays')), ppl = Math.max(1, num('cPeople'));
+  const nights = document.getElementById('cNights').value === '' ? days - 1 : num('cNights');
+  const total = num('cTickets') + num('cHotel') * nights + num('cFood') * ppl * days + num('cFun') + num('cOther');
+  document.getElementById('cTotal').textContent = fmt(total);
+  document.getElementById('cPer').textContent = fmt(total / ppl);
+  document.getElementById('cDay').textContent = fmt(total / days);
+  document.getElementById('cReserve').textContent = fmt(total * 1.1);
+  const out = document.getElementById('cSaveOut'), dt = document.getElementById('cDate').value;
+  const need = Math.max(0, total * 1.1 - num('cSaved'));
+  if (dt && total) {
+    const months = Math.max(0, (new Date(dt) - new Date()) / (30.4 * 864e5));
+    out.innerHTML = months < 0.5 ? 'Поездка совсем скоро — осталось собрать <b>' + fmt(need) + '</b>.'
+      : 'До поездки ~' + Math.round(months) + ' мес. Откладывайте по <b>' + fmt(need / months) + '</b> в месяц (с запасом 10%).';
+  } else out.textContent = 'Укажите дату поездки и суммы выше — посчитаем, сколько откладывать в месяц.';
+  if (!document.getElementById('fxRub').dataset.touched) document.getElementById('fxRub').value = Math.round(total) || '';
+  fx();
+  const st = {}; CALC_FIELDS.forEach(f => st[f] = document.getElementById(f).value); st.people = people;
+  store.set('calc', JSON.stringify(st));
+}
+let RATES = null;
+function fx() {
+  const out = document.getElementById('fxOut'), cur = document.getElementById('fxCur').value;
+  if (!RATES || !RATES[cur]) { out.textContent = ''; return; }
+  const r = RATES[cur].Value / RATES[cur].Nominal;
+  out.textContent = (num('fxRub') / r).toLocaleString('ru-RU', {maximumFractionDigits: 0}) + ' ' + cur;
+  document.getElementById('fxNote').textContent = '1 ' + cur + ' = ' + r.toLocaleString('ru-RU', {maximumFractionDigits: 2}) + ' ₽ — ' + RATES[cur].Name + '. В обменниках курс обычно хуже.';
+}
+const CURS = ['USD', 'EUR', 'TRY', 'AED', 'CNY', 'THB', 'GEL', 'KZT', 'UZS', 'AMD', 'BYN', 'EGP', 'VND', 'INR', 'IDR'];
+fetch('https://www.cbr-xml-daily.ru/daily_json.js').then(r => r.json()).then(j => {
+  RATES = j.Valute; const sel = document.getElementById('fxCur'), keep = sel.dataset.keep || 'USD';
+  sel.innerHTML = CURS.filter(c => RATES[c]).map(c => `<option value="${c}">${c} — ${RATES[c].Name}</option>`).join('');
+  sel.value = RATES[keep] ? keep : 'USD'; fx();
+}).catch(() => document.getElementById('fxNote').textContent = 'Курсы ЦБ сейчас не загрузились, попробуйте позже.');
+document.getElementById('fxRub').addEventListener('input', e => { e.target.dataset.touched = 1; });
+CALC_FIELDS.forEach(f => document.getElementById(f).addEventListener('input', calc));
+document.getElementById('fxCur').addEventListener('change', calc);
+document.getElementById('depositLink').href = DEPOSIT.link;
+document.getElementById('depositAd').textContent = DEPOSIT.ad;
+
+function renderPeople() {
+  const box = document.getElementById('people'); box.innerHTML = '';
+  people.forEach((p, i) => {
+    const d = document.createElement('div'); d.className = 'person';
+    const n = document.createElement('input'); n.value = p[0]; n.placeholder = 'Имя'; n.oninput = () => { people[i][0] = n.value; split(); calc(); };
+    const a = document.createElement('input'); a.type = 'number'; a.inputMode = 'numeric'; a.value = p[1]; a.placeholder = 'заплатил, ₽'; a.oninput = () => { people[i][1] = a.value; split(); calc(); };
+    const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.onclick = () => { people.splice(i, 1); renderPeople(); split(); calc(); };
+    d.append(n, a, x); box.appendChild(d);
+  });
+}
+function split() {
+  const out = document.getElementById('splitOut'), ps = people.map(p => [p[0] || 'Без имени', parseFloat(p[1]) || 0]);
+  if (ps.length < 2) { out.innerHTML = ''; return; }
+  const sum = ps.reduce((s, p) => s + p[1], 0), share = sum / ps.length;
+  const deb = ps.map(p => [p[0], p[1] - share]).filter(p => p[1] < -0.5).sort((a, b) => a[1] - b[1]);
+  const cred = ps.map(p => [p[0], p[1] - share]).filter(p => p[1] > 0.5).sort((a, b) => b[1] - a[1]);
+  const res = []; let i = 0, j = 0;
+  while (i < deb.length && j < cred.length) {
+    const m = Math.min(-deb[i][1], cred[j][1]); res.push(`<b>${deb[i][0]}</b> → <b>${cred[j][0]}</b>: ${fmt(m)}`);
+    deb[i][1] += m; cred[j][1] -= m; if (-deb[i][1] < 0.5) i++; if (cred[j][1] < 0.5) j++;
+  }
+  out.innerHTML = `<div class="muted">Всего ${fmt(sum)}, по ${fmt(share)} на человека</div>` + (res.length ? res.map(r => '<div class="item">' + r + '</div>').join('') : '<div class="item">Все в расчёте 👍</div>');
+}
+document.getElementById('addP').onclick = () => { people.push(['', '']); renderPeople(); };
+
+// ---------- старт ----------
+Promise.all([store.get('v'), store.get('w'), store.get('r'), store.get('calc'),
+  fetch('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-110m.json').then(r => r.json())]).then(([v, w, r, c, world]) => {
+  v.split(',').filter(Boolean).forEach(x => S.v.add(x)); w.split(',').filter(Boolean).forEach(x => S.w.add(x)); r.split(',').filter(Boolean).forEach(x => S.r.add(x));
+  feats = topojson.feature(world, world.objects.countries).features.map(f => { f.id = f.id ? String(parseInt(f.id, 10)) : f.properties.name; return f; });
+  feats.forEach(f => { if (!NAMES[f.id]) NAMES[f.id] = f.properties.name; });
+  try { const st = JSON.parse(c || '{}'); CALC_FIELDS.forEach(f => { if (st[f] !== undefined) document.getElementById(f).value = st[f]; });
+    if (st.fxCur) document.getElementById('fxCur').dataset.keep = st.fxCur; if (st.people) people = st.people; } catch (e) {}
+  draw(); updStats(); renderList(); renderRegions(); renderPeople(); split(); calc();
+}).catch(e => toast('Не удалось загрузить карту, проверьте интернет'));
+</script>
+</body>
+</html>
