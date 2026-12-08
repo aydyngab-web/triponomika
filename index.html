@@ -101,7 +101,7 @@ h3{margin:4px 0 6px;font-size:15px}
   <div class="card">
     <h3>🏆 Рейтинг путешественников</h3>
     <div class="chips" id="lbTabs" style="margin-bottom:8px;flex-wrap:wrap">
-      <button class="chip v" data-k="c">страны</button><button class="chip" data-k="r">регионы</button><button class="chip" data-k="y">улусы</button><button class="chip" data-k="a">площадь</button><button class="chip" data-k="k">части света</button>
+      <button class="chip v" data-k="c">страны</button><button class="chip" data-k="r">регионы</button><button class="chip" data-k="y">улусы</button><button class="chip" data-k="a">площадь</button><button class="chip" data-k="k">части света</button><button class="chip" data-k="sv">сэкономили</button>
     </div>
     <div id="chase" class="muted" style="margin-bottom:6px"></div>
     <div id="lb"></div>
@@ -147,6 +147,19 @@ h3{margin:4px 0 6px;font-size:15px}
 </section>
 
 <section id="calc">
+  <div class="card">
+    <h3>📒 Мои поездки: траты и экономия</h3>
+    <div class="stats"><div><b id="tN">0</b><span>поездок</span></div><div><b id="tSp">0</b><span>потрачено, ₽</span></div><div><b id="tSv">0</b><span>сэкономлено, ₽</span></div></div>
+    <label>Куда ездили</label><input id="tDest" placeholder="Например: Казань">
+    <div class="grid2">
+      <div><label>Потратили, ₽</label><input id="tSpent" type="number" min="0" inputmode="numeric" placeholder="0"></div>
+      <div><label>Сэкономили, ₽</label><input id="tSaved" type="number" min="0" inputmode="numeric" placeholder="0"></div>
+    </div>
+    <div class="muted" style="margin-top:4px">Сэкономили — скидки, кешбэк, мили, раннее бронирование, найденный вариант дешевле.</div>
+    <button class="btn" id="tAdd">Добавить поездку</button>
+    <div id="tList" style="margin-top:8px"></div>
+  </div>
+
   <div class="card">
     <h3>💰 Бюджет поездки</h3>
     <div class="grid2">
@@ -220,6 +233,7 @@ const store = {
   set(k, v) { local.set(k, v); if (cloudOk()) try { tg.CloudStorage.setItem(k, v); } catch (e) {} }
 };
 const S = {v: new Set(), w: new Set(), r: new Set(), y: new Set()};
+let TRIPS = [];
 let dirty = false;
 const save = k => { store.set(k, [...S[k]].join(',')); dirty = true; showDone(); };
 const toast = t => { const el = document.getElementById('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2200); };
@@ -238,7 +252,8 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
 function myStats() {
   let a = 0; const cont = new Set();
   S.v.forEach(id => { const x = INFO[id]; if (x) { a += x[1]; if (x[2]) cont.add(x[2]); } });
-  return {c: S.v.size, r: S.r.size, y: S.y.size, a: a, k: cont.size, cont: cont};
+  const sp = TRIPS.reduce((s, t) => s + (t.s || 0), 0), sv = TRIPS.reduce((s, t) => s + (t.e || 0), 0);
+  return {c: S.v.size, r: S.r.size, y: S.y.size, a: a, k: cont.size, cont: cont, sp: sp, sv: sv, n: TRIPS.length};
 }
 const LEVELS = [[0, 'Мечтатель', 'отметьте первую страну'], [1, 'Новичок', 'до «Путешественника» — 3 страны'], [3, 'Путешественник', 'до «Исследователя» — 6 стран'],
   [6, 'Исследователь', 'до «Покорителя» — 11 стран'], [11, 'Покоритель', 'до «Гражданина мира» — 21 страна'], [21, 'Гражданин мира', 'вы видели больше многих!']];
@@ -274,7 +289,9 @@ const ACH = [
   ['⛰', 'Кавказ: 3 региона', st => regIn('Северо-Кавказский') >= 3],
   ['🐧', 'Полярник', st => regIn('Северо-Западный', ['Мурманская область', 'Ненецкий АО']) + regIn('Уральский', ['Ямало-Ненецкий АО']) + regIn('Дальневосточный', ['Чукотский АО', 'Республика Саха (Якутия)']) >= 1],
   ['🧩', 'Все 8 округов', st => REGIONS.every(([fd]) => regIn(fd) >= 1)],
-  ['💎', 'Якутия', st => regIn('Дальневосточный', ['Республика Саха (Якутия)']) >= 1]];
+  ['💎', 'Якутия', st => regIn('Дальневосточный', ['Республика Саха (Якутия)']) >= 1],
+  ['📒', '3 поездки в дневнике', st => st.n >= 3], ['💰', 'Сэкономил 5 000 ₽', st => st.sv >= 5000],
+  ['🏦', 'Мастер экономии: 30 000 ₽', st => st.sv >= 30000], ['🤑', 'Экономист года: 100 000 ₽', st => st.sv >= 100000]];
 function updStats() {
   const st = myStats();
   document.getElementById('sV').textContent = st.c;
@@ -384,9 +401,9 @@ document.getElementById('q').oninput = renderList;
 
 // ---------- рейтинг: результат уходит боту, бот публикует top.json ----------
 let TOP = null, lbKey = 'c';
-const LBL = {c: ['страна', 'страны', 'стран'], r: ['регион', 'региона', 'регионов'], y: ['улус', 'улуса', 'улусов'], a: ['млн км²', 'млн км²', 'млн км²'], k: ['часть света', 'части света', 'частей света']};
-const val = (e, k) => k === 'a' ? Math.round((e.a || 0) / 1e5) / 10 : (e[k] || 0);
-const unit = (n, k) => plural(Math.round(n), ...LBL[k]);
+const LBL = {sv: ['₽', '₽', '₽'], c: ['страна', 'страны', 'стран'], r: ['регион', 'региона', 'регионов'], y: ['улус', 'улуса', 'улусов'], a: ['млн км²', 'млн км²', 'млн км²'], k: ['часть света', 'части света', 'частей света']};
+const val = (e, k) => k === 'a' ? Math.round((e.a || 0) / 1e5) / 10 : k === 'sv' ? (e.sv || 0).toLocaleString('ru-RU') : (e[k] || 0);
+const unit = (n, k) => k === 'sv' ? '₽' : plural(Math.round(n), ...LBL[k]);
 function renderTop() {
   const box = document.getElementById('lb'), chase = document.getElementById('chase');
   if (!TOP || !TOP.length) { box.innerHTML = '<div class="muted">Рейтинг только начинается — станьте первым! Нажмите кнопку ниже.</div>'; chase.textContent = ''; return; }
@@ -395,7 +412,7 @@ function renderTop() {
   const me = myStats(), mine = lbKey === 'a' ? me.a : me[lbKey];
   const above = [...TOP].filter(e => (e[lbKey] || 0) > mine).sort((a, b) => (a[lbKey] || 0) - (b[lbKey] || 0))[0];
   const place = TOP.filter(e => (e[lbKey] || 0) > mine).length + 1;
-  chase.innerHTML = above ? `Вы примерно на <b>${place}</b> месте. Чтобы догнать <b>${above.n.replace(/[<>&]/g, '')}</b>, нужно ещё ${lbKey === 'a' ? (Math.round((above.a - mine) / 1e5) / 10) + ' млн км²' : (above[lbKey] - mine) + ' ' + unit(above[lbKey] - mine, lbKey)} 💪`
+  chase.innerHTML = above ? `Вы примерно на <b>${place}</b> месте. Чтобы догнать <b>${above.n.replace(/[<>&]/g, '')}</b>, нужно ещё ${lbKey === 'a' ? (Math.round((above.a - mine) / 1e5) / 10) + ' млн км²' : (lbKey === 'sv' ? fmt(above.sv - mine) : (above[lbKey] - mine) + ' ' + unit(above[lbKey] - mine, lbKey))} 💪`
                           : 'Вы в лидерах! 🏆 Позовите друзей — пусть попробуют догнать.';
 }
 document.querySelectorAll('#lbTabs .chip').forEach(b => b.onclick = () => {
@@ -403,10 +420,7 @@ document.querySelectorAll('#lbTabs .chip').forEach(b => b.onclick = () => {
 });
 fetch('top.json?' + Date.now()).then(r => r.ok ? r.json() : []).then(j => { TOP = j; renderTop(); }).catch(() => {});
 document.getElementById('joinTop').onclick = () => {
-  const st = myStats(), data = JSON.stringify({t: 'map', c: st.c, r: st.r, y: st.y, a: st.a, k: st.k});
-  // sendData работает, только если приложение открыто кнопкой под полем ввода (а не из меню: там есть query_id)
-  try { if (canSend()) { tg.sendData(data); return; } } catch (e) {}
-  toast('Откройте карту кнопкой «🌍 Карта и калькулятор» внизу чата с ботом — оттуда результат попадёт в рейтинг');
+  ['v', 'w', 'r', 'y'].forEach(k => store.set(k, [...S[k]].join(','))); sendResult();
 };
 
 // ---------- позвать друга ----------
@@ -551,13 +565,46 @@ document.querySelectorAll('nav button').forEach(b => b.addEventListener('click',
 const repaintSub = () => Object.values(SUB).forEach(M => M.paint && M.paint());
 
 
+
+// ---------- дневник поездок ----------
+const saveTrips = () => { store.set('trips', JSON.stringify(TRIPS.slice(-40))); dirty = true; showDone(); };
+function renderTrips() {
+  const st = myStats();
+  document.getElementById('tN').textContent = st.n;
+  document.getElementById('tSp').textContent = st.sp.toLocaleString('ru-RU');
+  document.getElementById('tSv').textContent = st.sv.toLocaleString('ru-RU');
+  const box = document.getElementById('tList'); box.innerHTML = '';
+  [...TRIPS].reverse().forEach((t, j) => {
+    const i = TRIPS.length - 1 - j, d = document.createElement('div'); d.className = 'item';
+    d.innerHTML = '<span>' + (t.d || 'Поездка').replace(/[<>&]/g, '') + '<br><small class="muted">потрачено ' + fmt(t.s) + (t.e ? ', сэкономлено ' + fmt(t.e) : '') + '</small></span>';
+    const x = document.createElement('button'); x.className = 'chip'; x.textContent = '✕';
+    x.onclick = () => { TRIPS.splice(i, 1); saveTrips(); renderTrips(); updStats(); };
+    d.appendChild(x); box.appendChild(d);
+  });
+}
+document.getElementById('tAdd').onclick = () => {
+  const d = document.getElementById('tDest').value.trim().slice(0, 40), s = num('tSpent'), e = num('tSaved');
+  if (!d && !s) { toast('Укажите, куда ездили, и сколько потратили'); return; }
+  TRIPS.push({d: d, s: Math.round(s), e: Math.round(e), t: Date.now()}); saveTrips();
+  ['tDest', 'tSpent', 'tSaved'].forEach(id => document.getElementById(id).value = '');
+  haptic(); toast(e ? 'Записано! Сэкономлено ' + fmt(e) + ' 💰' : 'Поездка записана ✈️'); renderTrips(); updStats();
+};
+
+// ---------- отправка результата в рейтинг (из любого способа открытия) ----------
+function sendResult() {
+  const st = myStats();
+  if (canSend()) { try { tg.sendData(JSON.stringify({t: 'map', c: st.c, r: st.r, y: st.y, a: st.a, k: st.k, sv: st.sv, n: st.n})); return; } catch (e) {} }
+  // открыто из меню, канала или браузера: результат уходит боту через ссылку /start
+  openTg('https://t.me/' + BOT + '?start=s' + [st.c, st.r, st.y, Math.round(st.a / 1000), st.k, Math.round(st.sv / 100), st.n].join('-'));
+}
+
 // ---------- кнопка «Готово»: зафиксировать отметки и обновить рейтинг ----------
 const canSend = () => tg && tg.sendData && !(tg.initDataUnsafe && tg.initDataUnsafe.query_id);
 function finish() {
   ['v', 'w', 'r', 'y'].forEach(k => store.set(k, [...S[k]].join(',')));
   dirty = false; haptic();
   const st = myStats();
-  if (canSend()) { try { tg.sendData(JSON.stringify({t: 'map', c: st.c, r: st.r, y: st.y, a: st.a, k: st.k})); return; } catch (e) {} }
+  if (canSend()) { sendResult(); return; }
   hideDone(); toast('Сохранено ✅ ' + st.c + ' ' + plural(st.c, 'страна', 'страны', 'стран') + ', ' + st.r + ' ' + plural(st.r, 'регион', 'региона', 'регионов') + ', ' + st.y + ' ' + plural(st.y, 'улус', 'улуса', 'улусов'));
 }
 function showDone() {
@@ -570,8 +617,9 @@ document.getElementById('doneBtn').onclick = finish;
 
 if (location.hash === '#calc') document.querySelector('nav button[data-t="calc"]').click();
 // ---------- старт ----------
-Promise.all([store.get('v'), store.get('w'), store.get('r'), store.get('calc'), store.get('y'),
-  fetch('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-110m.json').then(r => r.json())]).then(([v, w, r, c, y, world]) => {
+Promise.all([store.get('v'), store.get('w'), store.get('r'), store.get('calc'), store.get('y'), store.get('trips'),
+  fetch('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-110m.json').then(r => r.json())]).then(([v, w, r, c, y, tr, world]) => {
+  try { TRIPS = JSON.parse(tr || '[]'); } catch (e) { TRIPS = []; }
   y.split(',').filter(Boolean).forEach(x => S.y.add(x));
   v.split(',').filter(Boolean).forEach(x => S.v.add(x)); w.split(',').filter(Boolean).forEach(x => S.w.add(x)); r.split(',').filter(Boolean).forEach(x => S.r.add(x));
   if (cloudOk()) { ['v', 'w', 'r', 'y'].forEach(k => store.set(k, [...S[k]].join(','))); }  // перенос отметок из браузера в облако Telegram
@@ -579,7 +627,7 @@ Promise.all([store.get('v'), store.get('w'), store.get('r'), store.get('calc'), 
   feats.forEach(f => { if (!NAMES[f.id]) NAMES[f.id] = f.properties.name; });
   try { const st = JSON.parse(c || '{}'); CALC_FIELDS.forEach(f => { if (st[f] !== undefined) document.getElementById(f).value = st[f]; });
     if (st.fxCur) document.getElementById('fxCur').dataset.keep = st.fxCur; if (st.people) people = st.people; } catch (e) {}
-  setup(); updStats(); renderList(); renderRegions(); renderUlus(); renderPeople(); split(); calc();
+  setup(); updStats(); renderList(); renderRegions(); renderUlus(); renderTrips(); renderPeople(); split(); calc();
 }).catch(e => toast('Не удалось загрузить карту, проверьте интернет'));
 </script>
 </body>
