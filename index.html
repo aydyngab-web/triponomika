@@ -568,6 +568,7 @@ function hideDone() { if (tg && tg.MainButton) tg.MainButton.hide(); else docume
 if (tg && tg.MainButton) tg.MainButton.onClick(finish);
 document.getElementById('doneBtn').onclick = finish;
 
+if (location.hash === '#calc') document.querySelector('nav button[data-t="calc"]').click();
 // ---------- старт ----------
 Promise.all([store.get('v'), store.get('w'), store.get('r'), store.get('calc'), store.get('y'),
   fetch('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-110m.json').then(r => r.json())]).then(([v, w, r, c, y, world]) => {
