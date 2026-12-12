@@ -99,7 +99,7 @@ td{padding:4px 0;border-bottom:1px dashed var(--line)}td:last-child{text-align:r
 const TG = window.Telegram && Telegram.WebApp && Telegram.WebApp.initData ? Telegram.WebApp : null;
 if (TG) { TG.ready(); TG.expand(); }
 const qs = new URLSearchParams(location.search);
-const SRC = (qs.get('src') || (TG ? 'tg' : 'site')).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16) || 'site';
+const SRC = (qs.get('src') || (TG && TG.initDataUnsafe && TG.initDataUnsafe.start_param) || (TG ? 'tg' : 'site')).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16) || 'site';
 const BOT = 'triponomika_bot';
 const MON = ['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
 const MON_IN = ['январе','феврале','марте','апреле','мае','июне','июле','августе','сентябре','октябре','ноябре','декабре'];
