@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Трипономика — куда хватит твоих денег?</title>
+<meta name="description" content="Посчитайте отпуск на всю семью: реальные цены билетов туда-обратно, жильё, еда, экскурсии. Бесплатно.">
+<meta property="og:title" content="Куда хватит твоих денег? — Трипономика">
+<meta property="og:description" content="Отпуск на всю семью по реальным ценам билетов: перелёт, жильё, еда, экскурсии.">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#073D40;--bg2:#0B4D51;--card:#0E5A5F;--gold:#E8B75D;--teal:#3FB8AF;--text:#F3EFE6;--muted:#A9C4C2;--line:#1E6B70;--red:#E07A5F}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+a{color:var(--gold)}
+.wrap{max-width:560px;margin:0 auto;padding:14px 14px 60px}
+header{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.logo{width:32px;height:32px;border-radius:50%;background:var(--gold);color:var(--bg);display:grid;place-items:center;font-weight:800}
+h1{font-size:22px;margin:8px 0 2px}
+.sub{color:var(--muted);margin:0 0 12px}
+nav{display:flex;gap:6px;margin:10px 0 12px}
+nav button{flex:1;padding:10px 4px;border:1px solid var(--line);background:var(--bg2);color:var(--muted);border-radius:12px;font-size:14px}
+nav button.on{background:var(--gold);color:var(--bg);border-color:var(--gold);font-weight:700}
+.box{background:var(--bg2);border:1px solid var(--line);border-radius:16px;padding:12px;margin-bottom:10px}
+.lbl{font-size:13px;color:var(--muted);margin:2px 0 6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{padding:8px 11px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:14px;cursor:pointer}
+.chip.on{background:var(--gold);color:var(--bg);border-color:var(--gold);font-weight:700}
+select,input{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px;font-size:15px}
+input[type=number]{width:120px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.step{display:flex;align-items:center;gap:8px}
+.step button{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:18px}
+.kid{display:flex;align-items:center;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:3px 4px 3px 10px}
+.kid select{padding:4px;border:0;background:transparent}
+.kid button{border:0;background:transparent;color:var(--muted);font-size:16px}
+.go{width:100%;padding:14px;border:0;border-radius:14px;background:var(--gold);color:var(--bg);font-weight:800;font-size:17px;margin:6px 0 12px;cursor:pointer}
+.go.alt{background:var(--teal)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin-bottom:10px}
+.tag{font-size:13px;color:var(--gold);font-weight:700}
+.dest{font-size:19px;font-weight:800;margin:2px 0}
+.tot{font-size:16px}
+.ok{color:#8BD3A0}.warn{color:var(--red)}
+.lines{margin:8px 0;font-size:14px}
+.lines div{display:flex;justify-content:space-between;border-bottom:1px dashed var(--line);padding:3px 0}
+.btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.btn{flex:1 1 45%;text-align:center;padding:9px 8px;border-radius:12px;background:var(--bg2);border:1px solid var(--line);color:var(--text);text-decoration:none;font-size:14px}
+.btn.main{background:var(--gold);color:var(--bg);border-color:var(--gold);font-weight:700}
+.note{font-size:12px;color:var(--muted);margin-top:10px}
+.hint{background:var(--bg2);border:1px dashed var(--gold);border-radius:12px;padding:10px;margin:6px 0;cursor:pointer}
+.hidden{display:none}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td{padding:4px 0;border-bottom:1px dashed var(--line)}td:last-child{text-align:right;font-weight:700}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><div class="logo">Т</div><b>Трипономика</b></header>
+<h1>🌍 Куда хватит твоих денег?</h1>
+<p class="sub">Посчитаю отпуск на всю семью: билеты туда-обратно по реальным ценам, жильё, еда, транспорт, экскурсии. Бесплатно.</p>
+<nav><button id="tCalc" class="on">💰 Калькулятор</button><button id="tSub">🎫 Льготы ДФО</button><button id="tHave">🎉 Билеты есть</button></nav>
+
+<div id="pCalc">
+ <div class="box"><div class="lbl">Сколько готовы потратить на всю поездку</div>
+  <div class="chips" id="budgets"></div>
+  <div class="row" style="margin-top:8px"><input type="number" id="budget" min="10000" step="5000" value="150000"> ₽</div></div>
+ <div class="box"><div class="lbl">Откуда летите</div><select id="origin"></select>
+  <div class="note" id="otherCity">Другого города нет в списке? <a id="botCity" href="#">Посчитаю в Telegram-боте — там любой город</a></div></div>
+ <div class="box" id="partyBox"></div>
+ <div class="box"><div class="lbl">Когда</div><div class="chips" id="months"></div>
+  <div class="lbl" style="margin-top:10px">На сколько ночей</div><div class="chips" id="nights"></div>
+  <div class="lbl" style="margin-top:10px">Куда</div><div class="chips" id="where"></div></div>
+ <button class="go" id="calcBtn">Посчитать отпуск</button>
+ <div id="out"></div>
+</div>
+
+<div id="pSub" class="hidden">
+ <div class="box"><b>🎫 Льготные авиабилеты из Якутии</b><div class="note" id="subPeriod"></div>
+  <div class="lbl" style="margin-top:10px">Кто вы?</div>
+  <div class="chips" id="subWho"></div></div>
+ <div id="subOut"></div>
+</div>
+
+<div id="pHave" class="hidden">
+ <div class="box"><b>🎉 Билеты уже куплены?</b> Посчитаю, сколько понадобится на месте.
+  <div class="lbl" style="margin-top:10px">Куда летите</div><select id="haveDest"></select>
+  <div class="lbl" style="margin-top:10px">На сколько ночей</div><div class="chips" id="haveNights"></div>
+  <div class="note">Состав семьи — как на вкладке «Калькулятор».</div></div>
+ <button class="go" id="haveBtn">Посчитать</button>
+ <div id="haveOut"></div>
+</div>
+
+<div class="box" style="margin-top:14px">🔔 <b>Не хотите проверять цены каждый день?</b> Бот в Telegram сам напишет, когда найдётся отпуск в вашем бюджете или откроют новые льготные продажи.
+ <a class="btn main" style="display:block;margin-top:8px" id="botRadar" href="#">Следить за ценами в Telegram</a></div>
+<p class="note">Трипономика — путешествия без переплат. Канал: <a href="https://t.me/triponomika">t.me/triponomika</a></p>
+</div>
+
+<script>
+const TG = window.Telegram && Telegram.WebApp && Telegram.WebApp.initData ? Telegram.WebApp : null;
+if (TG) { TG.ready(); TG.expand(); }
+const qs = new URLSearchParams(location.search);
+const SRC = (qs.get('src') || (TG ? 'tg' : 'site')).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16) || 'site';
+const BOT = 'triponomika_bot';
+const MON = ['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
+const MON_IN = ['январе','феврале','марте','апреле','мае','июне','июле','августе','сентябре','октябре','ноябре','декабре'];
+let D = null, S = {budget: 150000, origin: 'YKS', a: 2, k: [], month: null, nights: 7, where: 'all', haveN: 7};
+try { Object.assign(S, JSON.parse(localStorage.getItem('tripo_calc') || '{}')); } catch (e) {}
+const $ = id => document.getElementById(id);
+const rub = n => (Math.round(n / 100) * 100).toLocaleString('ru-RU') + ' ₽';
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function botLink(start) { return 'https://t.me/' + BOT + '?start=' + start; }
+function openLink(u) { if (TG && u.startsWith('https://t.me/')) TG.openTelegramLink(u); else if (TG) TG.openLink(u); else window.open(u, '_blank'); }
+document.addEventListener('click', e => { const a = e.target.closest('a[data-ext]'); if (a && TG) { e.preventDefault(); openLink(a.href); } });
+$('botRadar').href = botLink(SRC + '_radar'); $('botCity').href = botLink(SRC + '_city');
+['botRadar','botCity'].forEach(id => $(id).setAttribute('data-ext', 1));
+
+function partner(brand, url, func) {
+  const L = D.links[brand]; if (!L) return url;
+  const p = new URLSearchParams({campaign_id: L.campaign_id, erid: L.erid, marker: L.marker, p: L.p, sub_id: SRC + '_' + func, trs: L.trs, u: url});
+  return 'https://tp.media/r?' + p.toString();
+}
+function save() { localStorage.setItem('tripo_calc', JSON.stringify(S)); }
+function chips(el, items, cur, cb) {
+  el.innerHTML = '';
+  items.forEach(([v, t]) => { const b = document.createElement('button'); b.className = 'chip' + (String(v) === String(cur) ? ' on' : ''); b.textContent = t;
+    b.onclick = () => { cb(v); chips(el, items, v, cb); save(); }; el.appendChild(b); });
+}
+function party() {
+  const pb = $('partyBox');
+  const ages = Array.from({length: 18}, (_, i) => `<option value="${i}">${i === 0 ? 'до года' : i + (i === 1 ? ' год' : i < 5 ? ' года' : ' лет')}</option>`).join('');
+  pb.innerHTML = `<div class="lbl">Кто едет</div><div class="row"><div class="step"><button id="aM">−</button><b id="aN">${S.a}</b><button id="aP">+</button></div> взрослых
+   <button class="chip" id="kAdd">+ ребёнок</button></div><div class="chips" id="kids" style="margin-top:8px"></div>`;
+  $('aM').onclick = () => { S.a = Math.max(1, S.a - 1); party(); save(); };
+  $('aP').onclick = () => { S.a = Math.min(8, S.a + 1); party(); save(); };
+  $('kAdd').onclick = () => { if (S.k.length < 6) S.k.push(7); party(); save(); };
+  S.k.forEach((age, i) => { const d = document.createElement('div'); d.className = 'kid';
+    d.innerHTML = `👶 <select>${ages}</select><button>✕</button>`; d.querySelector('select').value = age;
+    d.querySelector('select').onchange = e => { S.k[i] = +e.target.value; save(); };
+    d.querySelector('button').onclick = () => { S.k.splice(i, 1); party(); save(); }; $('kids').appendChild(d); });
+}
+function weights() {
+  const a = S.a, k = S.k;
+  const sum = f => k.reduce((s, x) => s + f(x), 0);
+  const big = a + k.filter(x => x >= 12).length, mid = k.filter(x => x >= 2 && x < 12).length, inf = k.filter(x => x < 2).length;
+  return {flight: a + sum(x => x >= 12 ? 1 : x >= 2 ? .75 : .1), rooms: Math.ceil(big / 2),
+    food: a + sum(x => x >= 12 ? 1 : x >= 2 ? .6 : .2), fun: a + sum(x => x >= 14 ? 1 : x >= 2 ? .5 : 0),
+    transport: a + sum(x => x >= 14 ? 1 : x >= 7 ? .5 : 0), insurance: a + k.length,
+    pax: Math.min(big, 9) + (mid || inf ? '' + mid + inf : '')};
+}
+function partyText() {
+  let s = S.a === 1 ? '1 взрослый' : S.a + ' взрослых';
+  if (S.k.length) s += ' + ' + (S.k.length === 1 ? 'ребёнок' : S.k.length + (S.k.length < 5 ? ' ребёнка' : ' детей'));
+  return s;
+}
+function km(o, code) {
+  const C = D.coords, a = C[o], b = C[code]; const OC = {YKS:[62.03,129.73]};
+  const p = a || OC[o]; if (!p || !b) return 99999;
+  const r = x => x * Math.PI / 180, h = Math.sin(r(b[0]-p[0])/2)**2 + Math.cos(r(p[0]))*Math.cos(r(b[0]))*Math.sin(r(b[1]-p[1])/2)**2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
+}
+function plan(q) {
+  const mm = (D.o[q.origin] || {})[q.month] || {}; const res = [], w = weights();
+  const first = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10), year = q.month.slice(0, 4);
+  for (const code in mm) {
+    if (q.where === 'abroad' && !D.abroad.includes(code)) continue;
+    if (q.where === 'russia' && D.abroad.includes(code)) continue;
+    if (q.where === 'sea' && !D.sea.includes(code)) continue;
+    const tk = mm[code].map(([p, md, n, tr]) => ({p, d: year + '-' + md.slice(0, 2) + '-' + md.slice(2), n, tr})).filter(x => x.d >= first);
+    const fit = tk.filter(x => Math.abs(x.n - q.nights) <= Math.max(2, Math.floor(q.nights / 4)));
+    if (!fit.length) continue;
+    const best = fit.reduce((a, b) => a.p <= b.p ? a : b);
+    const ps = fit.map(x => x.p).sort((a, b) => a - b), median = ps.length >= 5 ? (ps.length % 2 ? ps[(ps.length - 1) / 2] : (ps[ps.length/2-1] + ps[ps.length/2]) / 2) : 0;
+    const [name, hotel, food, fun, transport, slug] = D.costs[code]; const n = best.n;
+    const parts = {flight: best.p * w.flight, stay: hotel * n * w.rooms, food: food * n * w.food, fun: fun * n * w.fun,
+      transport: transport * n * w.transport, insurance: D.abroad.includes(code) ? D.ins_day * n * w.insurance : 0};
+    const total = Object.values(parts).reduce((a, b) => a + b, 0), dist = km(q.origin, code);
+    const pct = median ? Math.round((median - best.p) / median * 100) : 0;
+    const score = .4 * total / q.budget + .25 * Math.min(best.tr, 2) / 2 + .25 * Math.min(dist, 9000) / 9000 - .1 * Math.min(pct, 40) / 40;
+    res.push({code, name, slug, t: best, n, parts, total, km: dist, pct, score});
+  }
+  return {fits: res.filter(r => r.total <= q.budget).sort((a, b) => a.score - b.score),
+          near: res.filter(r => r.total > q.budget && r.total <= q.budget * 1.15).sort((a, b) => a.total - b.total)};
+}
+function picks(fits) {
+  const out = [], used = new Set();
+  if (fits[0]) { out.push(['🏆 Лучший по цене и удобству', fits[0]]); used.add(fits[0].code); }
+  const ch = [...fits].sort((a, b) => a.total - b.total)[0];
+  if (ch) { if (used.has(ch.code)) out[0][0] = '🏆 Лучший и самый дешёвый'; else { out.push(['💰 Самый дешёвый', ch]); used.add(ch.code); } }
+  const sea = fits.find(r => D.sea.includes(r.code)); if (sea && !used.has(sea.code)) { out.push(['☀️ Лучший на море', sea]); used.add(sea.code); }
+  for (const r of fits) { if (out.length >= 3) break; if (!used.has(r.code)) { out.push(['✨ Ещё вариант', r]); used.add(r.code); } }
+  return out;
+}
+function card(label, r, q, extra) {
+  const w = weights(), t = r.t, dd = t.d.slice(8, 10) + t.d.slice(5, 7);
+  const ret = new Date(Date.parse(t.d) + t.n * 864e5).toISOString().slice(0, 10), rr = ret.slice(8, 10) + ret.slice(5, 7);
+  const av = partner('aviasales', `https://www.aviasales.ru/search/${q.origin}${dd}${r.code}${rr}${w.pax}`, 'budget');
+  const tr = r.slug ? partner('tripster', `https://experience.tripster.ru/experience/${r.slug}/`, 'budget') : null;
+  const os = partner('ostrovok', 'https://ostrovok.ru/', 'budget'), p = r.parts, kids = S.k.length > 0;
+  return `<div class="card"><div class="tag">${label}</div><div class="dest">${esc(r.name)}</div>
+   <div class="tot">≈ <b>${rub(r.total)}</b> ${extra}</div>
+   <div class="lines"><div><span>${kids ? '🟡' : '🟢'} ✈️ Билеты ${t.d.slice(8,10)}.${t.d.slice(5,7)}–${ret.slice(8,10)}.${ret.slice(5,7)} · ${t.tr ? t.tr + ' пересадк' + (t.tr === 1 ? 'а' : 'и') : 'прямой'}</span><b>${rub(p.flight)}</b></div>
+   <div><span>🟡 🏨 Жильё, ${r.n} ночей</span><b>${rub(p.stay)}</b></div><div><span>🟡 🍽 Еда</span><b>${rub(p.food)}</b></div>
+   <div><span>🟡 🎟 Экскурсии</span><b>${rub(p.fun)}</b></div><div><span>🟡 🚌 Транспорт</span><b>${rub(p.transport)}</b></div>
+   ${p.insurance ? `<div><span>🟡 🛡 Страховка</span><b>${rub(p.insurance)}</b></div>` : ''}</div>
+   ${r.pct >= 5 ? `<div class="ok">Билеты на ${r.pct}% дешевле средней цены в ${MON_IN[+q.month.slice(5) - 1]}</div>` : ''}
+   <div class="btns"><a class="btn main" data-ext href="${av}" target="_blank" rel="noopener">✈️ Проверить билеты на эти даты</a>
+   <a class="btn" data-ext href="${os}" target="_blank" rel="noopener">🏨 Жильё на ${r.n} ночей</a>
+   ${tr ? `<a class="btn" data-ext href="${tr}" target="_blank" rel="noopener">🗺 Что посмотреть${kids ? ' с детьми' : ''}</a>` : ''}
+   <a class="btn" data-ext href="${botLink(SRC + '_radar')}" target="_blank">🔔 Сообщить, если подешевеет</a></div></div>`;
+}
+function marks(withTr) {
+  const L = D.links; return `<div class="note">Реклама. Авиасейлс (aviasales.ru), erid: ${L.aviasales.erid}<br>Реклама. Островок (ostrovok.ru), erid: ${L.ostrovok.erid}${withTr ? `<br>Реклама. Трипстер (tripster.ru), erid: ${L.tripster.erid}` : ''}</div>`;
+}
+function hints(q, base) {
+  const out = [];
+  const tries = [7, 4].filter(n => n < q.nights).map(n => ['nights', n, `сократить до ${n} ночей`]);
+  const mi = D.months.indexOf(q.month); if (mi >= 0 && D.months[mi + 1]) tries.push(['month', D.months[mi + 1], 'поехать в ' + MON_IN[+D.months[mi + 1].slice(5) - 1]]);
+  if (q.where !== 'all') tries.push(['where', 'all', 'рассмотреть все направления']);
+  for (const [k, v, t] of tries) { const f = plan({...q, [k]: v}).fits; if (f.length > base) out.push({k, v, text: `Если ${t} — подходит ${f.length} (от ${rub(Math.min(...f.map(r => r.total)))})`}); if (out.length >= 3) break; }
+  if (!out.length) { const all = plan({...q, budget: 1e9}).fits; if (all.length) { const c = all.reduce((a, b) => a.total <= b.total ? a : b);
+    out.push({k: 'budget', v: Math.ceil(c.total * 1.03 / 5000) * 5000, text: `Самый недорогой вариант на эти условия — ${c.name}, ≈ ${rub(c.total)}. Посчитать на эту сумму?`}); } }
+  return out;
+}
+function calc(full) {
+  S.budget = Math.max(10000, +$('budget').value || 0); save();
+  const q = {origin: S.origin, budget: S.budget, month: S.month, nights: S.nights, where: S.where};
+  const {fits, near} = plan(q), out = $('out');
+  const age = Math.round((Date.now() / 1000 - D.t) / 3600);
+  let h = `<div class="box">💰 <b>Куда хватит ${rub(q.budget)}</b>: ${partyText()}, ~${q.nights} ночей, вылет из ${esc(D.origins[q.origin])} в ${MON_IN[+q.month.slice(5) - 1]}<div class="note">🟢 перелёт — найденный тариф · 🟡 жильё, еда, экскурсии — ориентиры</div></div>`;
+  if (!fits.length) {
+    h += `<div class="box">На эти условия пока нет вариантов 😔</div>`;
+    near.slice(0, 2).forEach(r => h += card('Чуть не хватает', r, q, `<span class="warn">(+${rub(r.total - q.budget)})</span>`));
+    hints(q, 0).forEach((x, i) => h += `<div class="hint" data-k="${x.k}" data-v="${x.v}">💡 ${esc(x.text)}</div>`);
+  } else {
+    const top = full ? fits.slice(0, 10).map((r, i) => [(i + 1) + '.', r]) : picks(fits);
+    top.forEach(([l, r]) => h += card(l, r, q, `<span class="ok">· остаётся ≈ ${rub(q.budget - r.total)}</span>`));
+    if (!full && fits.length > top.length) h += `<button class="go alt" id="more">📋 Показать ещё ${fits.length - top.length}</button>`;
+  }
+  h += `<div class="note">Билеты — реальные цены туда-обратно, которые Авиасейлс находил за последние 1–2 дня (наша выгрузка — ${age < 1 ? 'только что' : age + ' ч назад'}); цену и наличие мест уточняйте по ссылке.${S.k.length ? ' Детские билеты посчитаны примерно: 2–11 лет ≈ 75% взрослого, до 2 лет ≈ 10%.' : ''} Жильё (отель 3*, номер на двоих), еда, экскурсии и транспорт — ориентиры Трипономики.</div>` + marks(true);
+  out.innerHTML = h;
+  if ($('more')) $('more').onclick = () => calc(true);
+  out.querySelectorAll('.hint').forEach(el => el.onclick = () => { const k = el.dataset.k, v = el.dataset.v;
+    if (k === 'budget') { $('budget').value = v; } else S[k] = k === 'nights' ? +v : v; render(); calc(); });
+  out.scrollIntoView({behavior: 'smooth'});
+}
+function tripBox(code, name, nights, fare) {
+  const c = D.costs[code] || ['', 5000, 2200, 1200, 400, null], w = weights();
+  const [_, hotel, food, fun, transport, slug] = c;
+  const parts = {stay: hotel * nights * w.rooms, food: food * nights * w.food, fun: fun * nights * w.fun, transport: transport * nights * w.transport};
+  if (D.abroad.includes(code)) parts.insurance = D.ins_day * nights * w.insurance;
+  const flight = fare ? 2 * fare * (S.a + S.k.reduce((s, x) => s + (x >= 12 ? 1 : x >= 2 ? .75 : 0), 0)) : 0;
+  const total = Object.values(parts).reduce((a, b) => a + b, 0) + flight, func = fare ? 'lgota' : 'have';
+  const tr = slug ? partner('tripster', `https://experience.tripster.ru/experience/${slug}/`, func) : null;
+  return `<div class="card"><div class="dest">${esc(name)}: ${nights} ночей</div><div class="note">${partyText()}</div><table>
+   ${fare ? `<tr><td>🎫 Льготный перелёт туда-обратно</td><td>${rub(flight)}</td></tr>` : `<tr><td>✈️ Билеты уже есть</td><td>—</td></tr>`}
+   <tr><td>🟡 🏨 Жильё (отель 3*)</td><td>${rub(parts.stay)}</td></tr><tr><td>🟡 🍽 Еда</td><td>${rub(parts.food)}</td></tr>
+   <tr><td>🟡 🎟 Экскурсии</td><td>${rub(parts.fun)}</td></tr><tr><td>🟡 🚌 Транспорт</td><td>${rub(parts.transport)}</td></tr>
+   ${parts.insurance ? `<tr><td>🟡 🛡 Страховка</td><td>${rub(parts.insurance)}</td></tr>` : ''}
+   <tr><td><b>Итого${fare ? ' с перелётом' : ' на месте'}</b></td><td>${rub(total)}</td></tr></table>
+   <div class="btns"><a class="btn main" data-ext href="${partner('ostrovok', 'https://ostrovok.ru/', func)}" target="_blank" rel="noopener">🏨 Найти жильё</a>
+   ${tr ? `<a class="btn" data-ext href="${tr}" target="_blank" rel="noopener">🗺 Экскурсии</a>` : ''}</div>
+   <div class="note">${fare ? 'Льготный тариф посчитан так, будто льгота есть у каждого взрослого. Льгота оформляется на каждого пассажира отдельно; наличие мест — у перевозчика. ' : ''}Жильё, еда, экскурсии и транспорт — ориентиры Трипономики.</div>${marks(!!tr).replace('Авиасейлс (aviasales.ru), erid: ' + D.links.aviasales.erid + '<br>', '')}</div>`;
+}
+function subPage() {
+  const s = D.subsidy; $('subPeriod').innerHTML = `Авиакомпания «Якутия», ${esc(s.period)}. По данным на ${s.updated}: <a data-ext href="${s.source}" target="_blank">источник</a>. Комиссию с льготных билетов мы не получаем.`;
+  const who = [['1', '🧑 До 23 лет'], ['1', '👵 Пенсионер (Ж 55+, М 60+)'], ['1', '♿ Инвалидность'], ['1', '👨‍👩‍👧‍👦 Многодетная семья'], ['2', '🏠 Просто прописка в ДФО']];
+  $('subWho').innerHTML = ''; who.forEach(([cat, t]) => { const b = document.createElement('button'); b.className = 'chip'; b.textContent = t;
+    b.onclick = () => { [...$('subWho').children].forEach(x => x.classList.remove('on')); b.classList.add('on'); subRoutes(+cat); }; $('subWho').appendChild(b); });
+}
+function subRoutes(cat) {
+  const rows = D.subsidy['cat' + cat];
+  let h = `<div class="box"><b>Категория ${cat}</b> — тарифы в одну сторону из Якутска:<table>${rows.map(([n, c, p]) => `<tr><td>${esc(n)}</td><td>${rub(p)}</td></tr>`).join('')}</table>
+   <div class="note">${cat === 1 ? 'Не больше 4 льготных билетов в год (или 2 туда-обратно).' : 'Вылет не позже 6 месяцев с даты покупки (кроме билетов туда-обратно).'} Дети до 2 лет бесплатно, 2–12 лет −25%. Тарифы действуют и в обратную сторону. Купить — на сайте авиакомпании «Якутия».</div></div>
+   <div class="box"><div class="lbl">💡 Во сколько обойдётся вся поездка? Город и ночи:</div><div class="chips" id="subCity"></div><div class="chips" id="subN" style="margin-top:8px"></div></div><div id="subTrip"></div>
+   <a class="btn main" style="display:block" data-ext href="${botLink(SRC + '_lgsub')}" target="_blank">🔔 Сообщить в Telegram об открытии новых продаж</a>`;
+  $('subOut').innerHTML = h;
+  let city = rows[0], n = 5;
+  const draw = () => $('subTrip').innerHTML = tripBox(city[1], city[0], n, city[2]);
+  chips($('subCity'), rows.map(r => [r[1], r[0]]), city[1], v => { city = rows.find(r => r[1] === v); draw(); });
+  chips($('subN'), [3, 5, 7, 10, 14].map(x => [x, x + ' ночей']), n, v => { n = +v; draw(); }); draw();
+}
+function render() {
+  chips($('budgets'), [50000, 100000, 150000, 200000, 300000, 500000].map(v => [v, (v / 1000) + ' тыс.']), S.budget, v => { S.budget = +v; $('budget').value = v; });
+  $('budget').value = S.budget;
+  $('origin').innerHTML = Object.entries(D.origins).map(([c, n]) => `<option value="${c}">${n}</option>`).join(''); $('origin').value = S.origin;
+  $('origin').onchange = e => { S.origin = e.target.value; save(); };
+  if (!D.months.includes(S.month)) S.month = D.months[1] || D.months[0];
+  chips($('months'), D.months.map(m => [m, MON[+m.slice(5) - 1]]), S.month, v => S.month = v);
+  chips($('nights'), [3, 5, 7, 10, 14].map(v => [v, v + ' ночей']), S.nights, v => S.nights = +v);
+  chips($('where'), [['all', 'Любые'], ['sea', '☀️ Море'], ['abroad', '✈️ За границу'], ['russia', '🇷🇺 По России']], S.where, v => S.where = v);
+  party();
+  $('haveDest').innerHTML = Object.entries(D.costs).map(([c, v]) => `<option value="${c}">${v[0]}</option>`).join('');
+  chips($('haveNights'), [3, 5, 7, 10, 14].map(v => [v, v + ' ночей']), S.haveN, v => S.haveN = +v);
+}
+function tab(id) { ['Calc', 'Sub', 'Have'].forEach(x => { $('p' + x).classList.toggle('hidden', x !== id); $('t' + x).classList.toggle('on', x === id); }); }
+$('tCalc').onclick = () => tab('Calc'); $('tSub').onclick = () => tab('Sub'); $('tHave').onclick = () => tab('Have');
+$('calcBtn').onclick = () => calc(false);
+$('haveBtn').onclick = () => { const c = $('haveDest').value; $('haveOut').innerHTML = tripBox(c, D.costs[c][0], S.haveN, 0); };
+fetch('prices.json?' + Math.floor(Date.now() / 6e5)).then(r => r.json()).then(d => {
+  D = d; D.months = Object.keys(D.o.YKS || {}).sort(); if (!D.origins[S.origin]) S.origin = 'YKS';
+  render(); subPage();
+  if (location.hash === '#lgota' || qs.get('tab') === 'lgota') tab('Sub');
+  if (location.hash === '#have') tab('Have');
+}).catch(() => { $('out').innerHTML = '<div class="box">Не удалось загрузить цены 😔 Обновите страницу или посчитайте в <a href="' + botLink(SRC) + '">Telegram-боте</a>.</div>'; });
+</script>
+</body>
+</html>
