@@ -142,7 +142,7 @@ function weights() {
   const a = S.a, k = S.k;
   const sum = f => k.reduce((s, x) => s + f(x), 0);
   const big = a + k.filter(x => x >= 12).length, mid = k.filter(x => x >= 2 && x < 12).length, inf = k.filter(x => x < 2).length;
-  return {flight: a + sum(x => x >= 12 ? 1 : x >= 2 ? .75 : .1), rooms: Math.ceil(big / 2),
+  return {flight: a + sum(x => x >= 12 ? 1 : x >= 2 ? .75 : .1), rooms: Math.max(Math.ceil(big / 2), Math.ceil((a + k.filter(x => x >= 2).length) / 4)),
     food: a + sum(x => x >= 12 ? 1 : x >= 2 ? .6 : .2), fun: a + sum(x => x >= 14 ? 1 : x >= 2 ? .5 : 0),
     transport: a + sum(x => x >= 14 ? 1 : x >= 7 ? .5 : 0), insurance: a + k.length,
     pax: Math.min(big, 9) + (mid || inf ? '' + mid + inf : '')};
@@ -160,7 +160,7 @@ function km(o, code) {
 }
 function plan(q) {
   const mm = (D.o[q.origin] || {})[q.month] || {}; const res = [], w = weights();
-  const first = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10), year = q.month.slice(0, 4);
+  const first = new Date(Date.now() + 9 * 36e5 + 3 * 864e5).toISOString().slice(0, 10), year = q.month.slice(0, 4);
   for (const code in mm) {
     if (q.where === 'abroad' && !D.abroad.includes(code)) continue;
     if (q.where === 'russia' && D.abroad.includes(code)) continue;
@@ -168,12 +168,19 @@ function plan(q) {
     const tk = mm[code].map(([p, md, n, tr]) => ({p, d: year + '-' + md.slice(0, 2) + '-' + md.slice(2), n, tr})).filter(x => x.d >= first);
     const fit = tk.filter(x => Math.abs(x.n - q.nights) <= Math.max(2, Math.floor(q.nights / 4)));
     if (!fit.length) continue;
-    const best = fit.reduce((a, b) => a.p <= b.p ? a : b);
     const ps = fit.map(x => x.p).sort((a, b) => a - b), median = ps.length >= 5 ? (ps.length % 2 ? ps[(ps.length - 1) / 2] : (ps[ps.length/2-1] + ps[ps.length/2]) / 2) : 0;
-    const [name, hotel, food, fun, transport, slug] = D.costs[code]; const n = best.n;
-    const parts = {flight: best.p * w.flight, stay: hotel * n * w.rooms, food: food * n * w.food, fun: fun * n * w.fun,
-      transport: transport * n * w.transport, insurance: D.abroad.includes(code) ? D.ins_day * n * w.insurance : 0};
-    const total = Object.values(parts).reduce((a, b) => a + b, 0), dist = km(q.origin, code);
+    const [name, hotel, food, fun, transport, slug] = D.costs[code];
+    // полная смета для каждого билета: дешёвый билет на 9 ночей может дать отпуск дороже, чем билет на 5
+    const vs = fit.filter(x => x.n >= 1).map(x => { const n = x.n;
+      const parts = {flight: x.p * w.flight, stay: hotel * n * w.rooms, food: food * n * w.food, fun: fun * n * w.fun,
+        transport: transport * n * w.transport, insurance: D.abroad.includes(code) ? D.ins_day * n * w.insurance : 0};
+      return {x, n, parts, total: Object.values(parts).reduce((a, b) => a + b, 0)}; });
+    if (!vs.length) continue;
+    const af = vs.filter(v => v.total <= q.budget);
+    const pick = af.length ? af.reduce((a, b) => { const ka = [Math.abs(a.n - q.nights), a.total, a.x.tr], kb = [Math.abs(b.n - q.nights), b.total, b.x.tr];
+        for (let i = 0; i < 3; i++) if (ka[i] !== kb[i]) return ka[i] < kb[i] ? a : b; return a; })
+      : vs.reduce((a, b) => a.total <= b.total ? a : b);
+    const best = pick.x, n = pick.n, parts = pick.parts, total = pick.total, dist = km(q.origin, code);
     const pct = median ? Math.round((median - best.p) / median * 100) : 0;
     const score = .4 * total / q.budget + .25 * Math.min(best.tr, 2) / 2 + .25 * Math.min(dist, 9000) / 9000 - .1 * Math.min(pct, 40) / 40;
     res.push({code, name, slug, t: best, n, parts, total, km: dist, pct, score});
