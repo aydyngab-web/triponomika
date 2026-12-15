@@ -166,9 +166,9 @@ function plan(q) {
     if (q.where === 'russia' && D.abroad.includes(code)) continue;
     if (q.where === 'sea' && !D.sea.includes(code)) continue;
     const tk = mm[code].map(([p, md, n, tr]) => ({p, d: year + '-' + md.slice(0, 2) + '-' + md.slice(2), n, tr})).filter(x => x.d >= first);
-    const fit = tk.filter(x => Math.abs(x.n - q.nights) <= Math.max(2, Math.floor(q.nights / 4)));
+    const fit = tk.filter(x => x.n >= 1 && Math.abs(x.n - q.nights) <= Math.max(2, Math.floor(q.nights / 4)));
     if (!fit.length) continue;
-    const ps = fit.map(x => x.p).sort((a, b) => a - b), median = ps.length >= 5 ? (ps.length % 2 ? ps[(ps.length - 1) / 2] : (ps[ps.length/2-1] + ps[ps.length/2]) / 2) : 0;
+    const ps = [...new Map(fit.map(x => [[x.d,x.n,x.p].join("/"),x.p])).values()].sort((a, b) => a - b), median = ps.length >= 5 ? (ps.length % 2 ? ps[(ps.length - 1) / 2] : (ps[ps.length/2-1] + ps[ps.length/2]) / 2) : 0;
     const [name, hotel, food, fun, transport, slug] = D.costs[code];
     // полная смета для каждого билета: дешёвый билет на 9 ночей может дать отпуск дороже, чем билет на 5
     const vs = fit.filter(x => x.n >= 1).map(x => { const n = x.n;
@@ -209,7 +209,7 @@ function card(label, r, q, extra) {
    <div><span>🟡 🏨 Жильё, ${r.n} ночей</span><b>${rub(p.stay)}</b></div><div><span>🟡 🍽 Еда</span><b>${rub(p.food)}</b></div>
    <div><span>🟡 🎟 Экскурсии</span><b>${rub(p.fun)}</b></div><div><span>🟡 🚌 Транспорт</span><b>${rub(p.transport)}</b></div>
    ${p.insurance ? `<div><span>🟡 🛡 Страховка</span><b>${rub(p.insurance)}</b></div>` : ''}</div>
-   ${r.pct >= 5 ? `<div class="ok">Билеты на ${r.pct}% дешевле средней цены в ${MON_IN[+q.month.slice(5) - 1]}</div>` : ''}
+   ${r.pct >= 5 ? `<div class="ok">Билеты на ${r.pct}% дешевле медианы найденных цен в ${MON_IN[+q.month.slice(5) - 1]}</div>` : ''}
    <div class="btns"><a class="btn main" data-ext href="${av}" target="_blank" rel="noopener">✈️ Проверить билеты на эти даты</a>
    <a class="btn" data-ext href="${os}" target="_blank" rel="noopener">🏨 Жильё на ${r.n} ночей</a>
    ${tr ? `<a class="btn" data-ext href="${tr}" target="_blank" rel="noopener">🗺 Что посмотреть${kids ? ' с детьми' : ''}</a>` : ''}

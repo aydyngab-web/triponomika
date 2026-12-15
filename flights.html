@@ -1,0 +1,128 @@
+<!doctype html><html lang="ru"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Авиабилеты · Трипономика</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff4fa;color:#122748;font:15px system-ui,sans-serif}main{max-width:540px;margin:auto;padding:18px 12px 36px}header{display:flex;align-items:center;justify-content:space-between;font-weight:750;color:#194fc7}header span{font-size:12px;color:#52688a}h1{font-size:28px;letter-spacing:-1px;margin:14px 0}button,input,select{font:inherit;color:inherit;border:0;background:none;min-width:0}button,select{cursor:pointer}button{font-weight:620;border-radius:12px;padding:10px}button:active{transform:scale(.97)}.row{display:flex;align-items:center;gap:5px}.row>*{flex:1}.tabs{background:#dfe8f5;padding:4px;border-radius:15px;font-size:14px}.tabs .active,section{background:white;box-shadow:0 3px 12px #12336309}section{border-radius:20px;padding:12px;margin:10px 0}label,small,.hint{display:block;font-size:12px;color:#536784}input{width:100%;font-weight:650;font-size:16px;padding:5px 0}#swap,.nav button{flex:0 0 38px;background:#eef4ff;color:#2055cc;font-size:20px;padding:6px}select{display:block;font-weight:700;font-size:16px;width:100%;padding:6px 0}.line{border-top:1px solid #e6edf5;margin:10px 0}.nav{text-align:center}.nav b:first-letter{text-transform:uppercase}.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin:10px -5px}.grid span{text-align:center;color:#667b99;font-size:12px}.grid button{padding:6px 0;font-size:15px;min-height:48px;border-radius:10px}.grid small{font-size:clamp(9px,2.55vw,12px);font-weight:550;margin-top:3px;letter-spacing:-.35px}.grid button:disabled{color:#c6cedb;cursor:default}.cheap{background:#e1f8ef;color:#006848}.cheap small{color:inherit}.between{background:#eef4ff}.grid .selected,.primary{background:#2056d7;color:white}.selected small{color:white}.primary{width:100%;font-size:16px;padding:15px}.primary:disabled{background:#aebcd2}.dates button{text-align:left;background:#f3f6fc}.dates .focus{box-shadow:inset 0 0 0 2px #2056d7}.link{color:#2056c6;padding:9px 2px;font-size:14px}#info,#summary{line-height:1.5;margin:8px 0}#error{color:#993700;font-size:14px}#summary{font-weight:660}.hint{line-height:1.55}#suggest button{display:block;text-align:left;width:100%;background:#f3f6fc;margin-top:4px}#choices button{width:100%;text-align:left;font-size:14px;background:#f1f6ff;margin:3px 0}#choices b{float:right;color:#1857bc}#choices{margin:8px 0}#notice{color:#805615}footer{font-size:12px;text-align:center;color:#536784;margin:12px} [hidden]{display:none!important}
+</style>
+<main><header>✈ Трипономика <span>Авиабилеты</span></header>
+<h1>Куда летим?</h1>
+<div class="row tabs"><button id="rt">Туда-обратно</button><button id="ow">В одну сторону</button></div>
+<section><div class="row"><label>Откуда<input id="o" autocomplete="off" placeholder="Город или код"></label><button id="swap" aria-label="Поменять города">⇄</button><label>Куда<input id="d" autocomplete="off" placeholder="Город или код"></label></div><div id="suggest"></div>
+<div class="line"></div><div class="row"><label>Взрослые 12+<select id="a"></select></label><label>Дети 2–11<select id="c"></select></label><label>До 2 лет<select id="i"></select></label></div>
+<small id="notice"></small></section>
+<section><div class="row dates"><button id="out"></button><button id="back"></button></div>
+<div class="row nav" style="margin-top:13px"><button id="prev" aria-label="Предыдущий месяц">‹</button><b id="month"></b><button id="next" aria-label="Следующий месяц">›</button></div>
+<div id="info" class="hint"></div><div class="grid" id="days"></div>
+<div class="hint" id="note"></div><button class="link" id="refresh">Обновить цены через бота</button>
+<div id="choices"></div><div id="summary" aria-live="polite"></div><div id="error" role="alert"></div>
+<button class="primary" id="go">Получить ссылку на билеты</button></section>
+<footer id="footer">Бот пришлёт ссылку на поиск в Авиасейлс. Цена и наличие мест могут измениться.</footer></main>
+<script>
+const el=id=>document.getElementById(id),tg=window.Telegram?.WebApp,Q=new URLSearchParams(location.search);
+tg?.ready();tg?.expand();
+const now=new Date(Date.now()+9*3600000).toISOString().slice(0,10);
+function plus(iso,n){const t=new Date(iso+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)}
+const last=plus(now,364),min=now.slice(0,7),max=last.slice(0,7);
+let month=Q.get('m')||min,one=+(Q.get('one')==='1'),dep='',ret='',step=0,D={},cities={YKS:'Якутск',LED:'Санкт-Петербург',MOW:'Москва',AER:'Сочи',KZN:'Казань',OVB:'Новосибирск',IKT:'Иркутск',VVO:'Владивосток'};
+if(!/^20\d\d-(0[1-9]|1[012])$/.test(month)||month<min||month>max)month=min;
+const norm=s=>s.trim().toLowerCase().replace(/ё/g,'е').replace(/[- ]/g,'');
+function code(k){
+ const v=el(k).value.trim(),s=norm(v);
+ if(/^[a-z]{3}$/i.test(v))return v.toUpperCase();
+ return ({__proto__:null,питер:'LED',спб:'LED',петербург:'LED',мск:'MOW'})[s]||Object.keys(cities).find(x=>norm(cities[x])===s)||'';
+}
+const pact=Q.get('p')||'100';
+for(const [j,k] of ['a','c','i'].entries()){
+ for(let n=j?0:1;n<=9;n++)el(k).add(new Option(n,n));
+ if(/^\d{3}$/.test(pact))el(k).value=pact[j];
+ el(k).onchange=()=>{el('notice').textContent='';draw()};
+}
+if(pact==='edit')el('notice').textContent='Проверьте состав семьи. В одном поиске до 9 пассажиров.';
+const people=()=>['a','c','i'].map(k=>+el(k).value);
+function reset(){dep=ret='';step=0;el('error').textContent='';draw()}
+for(const k of ['o','d']){
+ const x=el(k),v=Q.get(k)||(k==='o'?'YKS':'');
+ if(/^[A-Z]{3}$/.test(v)&&Q.get(k+'n'))cities[v]=Q.get(k+'n');
+ x.value=cities[v]||v;
+ function list(){
+  const box=el('suggest');box.replaceChildren();
+  for(const [c,name] of Object.entries(cities).filter(([c,n])=>norm(n).includes(norm(x.value))||c.includes(x.value.toUpperCase())||code(k)===c).slice(0,5)){
+   const b=document.createElement('button');b.textContent=name+' · '+c;
+   b.onclick=()=>{x.value=name;box.replaceChildren();reset()};box.append(b);
+  }
+ }
+ x.onfocus=()=>{x.select();list()};x.oninput=()=>{list();reset()};
+}
+document.addEventListener('click',e=>{if(!e.target.closest('input,#suggest'))el('suggest').replaceChildren()});
+el('rt').onclick=()=>{one=0;reset()};el('ow').onclick=()=>{one=1;reset()};
+el('swap').onclick=()=>{[el('o').value,el('d').value]=[el('d').value,el('o').value];reset()};
+function shift(n){const x=new Date(month+'-01T00:00:00Z');x.setUTCMonth(x.getUTCMonth()+n);month=x.toISOString().slice(0,7);draw()}
+el('prev').onclick=()=>shift(-1);el('next').onclick=()=>shift(1);
+el('out').onclick=()=>{step=0;month=dep?.slice(0,7)||month;draw()};
+el('back').onclick=()=>{if(dep){step=1;month=(ret||dep).slice(0,7);draw()}};
+const nice=d=>new Date(d+'T00:00:00Z').toLocaleDateString('ru-RU',{day:'numeric',month:'short',timeZone:'UTC'});
+const money=p=>Math.round(p).toLocaleString('ru-RU')+' ₽';
+function quotes(o,d,m){
+ let rows=[],stamp=D.t;
+ if(Q.has('rows')&&Q.get('o')===o&&Q.get('d')===d&&Q.get('m')===m&&one===+Q.get('one')){
+  stamp=+Q.get('at');rows=Q.get('rows').split('.').filter(x=>/^\d{1,2}-\d{1,3}-\d{1,9}-\d+$/.test(x)).map(x=>{const [day,n,p,tr]=x.split('-').map(Number);return [p,m.slice(5)+String(day).padStart(2,'0'),n,tr]});
+ }else if(!one)rows=D.o?.[o]?.[m]?.[d]||[];
+ if(!stamp||Math.abs(Date.now()/1000-stamp)>86400)return [[],0];
+ const pairs=new Map();
+ for(const [p,md,n,tr] of rows){
+  const a=m.slice(0,4)+'-'+md.slice(0,2)+'-'+md.slice(2),b=one?'':plus(a,n);
+  if(a<now||a>last||b>last||(!one&&b<=a)||!p)continue;
+  if((pairs.get(a+b)?.p??Infinity)>p)pairs.set(a+b,{a,b,p,tr});
+ }
+ return [[...pairs.values()].sort((x,y)=>x.p-y.p),stamp];
+}
+function draw(){
+ const o=code('o'),d=code('d'),valid=o&&d&&o!==d,[a,c,i]=people(),ok=a>=1&&a+c+i<=9&&i<=a;
+ const m=step?dep.slice(0,7):month,[rows,stamp]=valid?quotes(o,d,m):[[],0];
+ const subset=step?rows.filter(x=>x.a===dep):rows;
+ const prices=new Map();for(const x of subset){const date=step?x.b:x.a;if(!prices.has(date))prices.set(date,x.p)}
+ const low=Math.min(...[...prices].filter(([k])=>k.startsWith(month)).map(x=>x[1]));
+ el('rt').classList.toggle('active',!one);el('ow').classList.toggle('active',!!one);
+ el('out').textContent='Туда · '+(dep?nice(dep):'дата');el('back').hidden=!!one;
+ el('back').textContent='Обратно · '+(ret?nice(ret):'дата');el('back').disabled=!dep;
+ el('out').classList.toggle('focus',!step);el('back').classList.toggle('focus',!!step);
+ const start=new Date(month+'-01T00:00:00Z');
+ el('month').textContent=start.toLocaleDateString('ru-RU',{month:'long',year:'numeric',timeZone:'UTC'});
+ el('prev').disabled=month<=(step?dep.slice(0,7):min);el('next').disabled=month>=max;
+ el('info').textContent=(step?'Выберите возвращение':'Выберите вылет')+' · '+(one?'в одну сторону':'туда-обратно')+' · от, ₽ за 1 взрослого';
+ const grid=el('days');grid.replaceChildren();
+ for(const s of 'Пн Вт Ср Чт Пт Сб Вс'.split(' ')){let t=document.createElement('span');t.textContent=s;grid.append(t)}
+ for(let j=0;j<(start.getUTCDay()+6)%7;j++)grid.append(document.createElement('span'));
+ for(let n=1;n<=31;n++){
+  const date=plus(month+'-01',n-1);if(!date.startsWith(month))break;
+  const cell=document.createElement('button'),p=prices.get(date),label=document.createElement('small');
+  cell.disabled=date<now||date>last||!!(step&&date<=dep)||(!one&&date===last);
+  cell.dataset.date=date;cell.textContent=n;
+  label.textContent=cell.disabled?'':p?(p>=100000?(p/1000).toFixed(1)+'к':String(p)):'—';cell.append(label);
+  cell.className=date===dep||date===ret?'selected':dep&&ret&&date>dep&&date<ret?'between':p===low?'cheap':'';
+  cell.onclick=()=>{if(step){ret=date}else{dep=date;ret='';step=one?0:1}draw()};grid.append(cell);
+ }
+ el('note').textContent=!valid?'Выберите два разных города. Можно ввести код аэропорта из трёх латинских букв.':
+ (stamp?'Данные от '+new Date(stamp*1000).toLocaleString('ru-RU',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'})+'. ':'')+'Прочерк — нет оценки. Дату можно выбрать.'+(step?' Цены учитывают вылет '+nice(dep)+'.':'');
+ el('refresh').disabled=!valid||!ok;
+ el('refresh').textContent='Запросить цены за '+new Date(m+'-01T00:00:00Z').toLocaleDateString('ru-RU',{month:'long',timeZone:'UTC'})+' в боте';
+ el('choices').replaceChildren();
+ for(const x of subset.filter(x=>(step?x.b:x.a).startsWith(month)).slice(0,3)){
+  const b=document.createElement('button'),v=document.createElement('b');v.textContent=money(x.p);
+  b.append(v,nice(x.a)+(one?'':' — '+nice(x.b)));b.onclick=()=>{dep=x.a;ret=x.b;step=one?0:1;month=(ret||dep).slice(0,7);draw()};el('choices').append(b)
+ }
+ const selected=rows.find(x=>x.a===dep&&x.b===ret);
+ el('summary').textContent=!ok?'До 9 человек, не более одного младенца на взрослого.':selected?(c+i?'От '+money(selected.p)+' за взрослого. Итог с детьми уточнит Авиасейлс.':'Ориентир за '+a+' взр. · '+money(selected.p*a)):dep&&(one||ret)?'Цена уточняется в Авиасейлс':'';
+ 
+ el('go').disabled=!valid||!dep||(!one&&!ret)||!ok;
+}
+function submit(action){
+ const q={kind:'flights',action,o:code('o'),d:code('d'),m:(action==='prices'&&!step?month:dep.slice(0,7)),one,p:people(),dep,ret};
+ if(!tg||tg.platform==='unknown'){el('error').textContent='Для запроса и партнёрской ссылки откройте /flights в @triponomika_bot.';return}
+ try{tg.sendData(JSON.stringify(q))}catch{el('error').textContent='Откройте календарь кнопкой под полем ввода в боте.'}
+}
+el('go').onclick=()=>submit('search');el('refresh').onclick=()=>submit('prices');
+function load(data){D=data;Object.assign(cities,D.flight_cities,D.origins);for(const [k,v] of Object.entries(D.costs||{}))cities[k]=v[0];draw()}
+draw();
+fetch('prices.json',{cache:'no-cache'}).then(r=>r.json()).then(load).catch(()=>draw());
+</script></html>
