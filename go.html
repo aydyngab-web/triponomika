@@ -1,0 +1,28 @@
+<!doctype html><html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><meta name="referrer" content="origin"><title>Переход к сервису · Трипономика</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#eff4fa;color:#122748;font:16px/1.5 system-ui,sans-serif}main{max-width:480px;margin:auto;padding:22px 16px}header{font-weight:750;color:#194fc7}section{background:#fff;border-radius:20px;padding:20px;margin:16px 0;box-shadow:0 3px 12px #12336312}h1{font-size:24px;line-height:1.25;margin:0 0 6px}p{margin:0 0 16px;color:#41587c}a.go{display:block;text-align:center;background:#2056d7;color:#fff;text-decoration:none;font-weight:650;border-radius:14px;padding:15px;margin:8px 0}small{display:block;color:#536784;overflow-wrap:anywhere;margin-top:12px}footer{font-size:13px;color:#536784}</style></head>
+<body><main><header>✈ Трипономика</header><div id="list"></div>
+<footer>Поиск и оплата проходят на сайте сервиса. Сервис может заплатить Трипономике комиссию, для вас цена не меняется.</footer>
+<noscript>Для перехода нужен включённый JavaScript.</noscript></main>
+<script>
+// Страница собирает партнёрскую ссылку сама, без сервера. Адреса только из списка S, из параметров берутся лишь проверенные значения.
+const S={"aviasales": {"name": "Авиасейлс", "adv": "Авиасейлс (aviasales.ru)", "what": "✈️ Авиабилеты", "url": "https://www.aviasales.ru/", "c": "100", "p": "4114", "erid": "2VtzqvMWcYF"}, "ostrovok": {"name": "Островок", "adv": "Островок (ostrovok.ru)", "what": "🏨 Отели · 🏠 Апартаменты", "url": "https://ostrovok.ru/", "c": "459", "p": "7038", "erid": "2VtzqvTSZfd"}, "tutu": {"name": "Туту.ру", "adv": "Туту.ру (tutu.ru)", "what": "🚆 Поезда · 🚌 Автобусы", "url": "https://www.tutu.ru/", "c": "45", "p": "1294", "erid": "2VtzqvarW5M"}, "leveltravel": {"name": "Level.Travel", "adv": "Level.Travel (level.travel)", "what": "🏝 Туры", "url": "https://level.travel/", "c": "26", "p": "660", "erid": "2VtzqwZC2nT"}, "kiwitaxi": {"name": "Kiwitaxi", "adv": "Kiwitaxi (kiwitaxi.ru)", "what": "🚕 Трансферы", "url": "https://kiwitaxi.ru/", "c": "1", "p": "647", "erid": "2VtzqufyqM1"}, "tripster": {"name": "Трипстер", "adv": "Трипстер (experience.tripster.ru)", "what": "🎭 Экскурсии", "url": "https://experience.tripster.ru/", "c": "11", "p": "652", "erid": "2VtzqvNzbpb"}, "sputnik8": {"name": "Спутник8", "adv": "Спутник8 (sputnik8.com)", "what": "🎭 Экскурсии", "url": "https://www.sputnik8.com/", "c": "21", "p": "656", "erid": "2VtzqvQUb6w"}, "cherehapa": {"name": "Черехапа", "adv": "Черехапа (cherehapa.ru)", "what": "🛡 Страховки", "url": "https://cherehapa.ru/", "c": "24", "p": "659", "erid": "2VtzqvUvYwy"}, "yesim": {"name": "Yesim", "adv": "Yesim (yesim.app)", "what": "📱 eSIM", "url": "https://yesim.app/", "c": "224", "p": "5998", "erid": "2VtzqvFafQs"}};
+const T={marker:'821215',trs:'618781'};
+const Q=new URLSearchParams(location.search),s=Q.get('s'),f=Q.get('f')||'',c=Q.get('c')||'';
+const sub=/^(chatstation|cs_[A-Za-z0-9]{16,32})$/.test(c)?c:'travel_bot';
+const route=/^([A-Z]{3})(\d\d)(\d\d)([A-Z]{3})(?:(\d\d)(\d\d))?([1-9])$/.exec(f);
+const names={YKS:'Якутск',MOW:'Москва',LED:'Санкт-Петербург',KZN:'Казань',AER:'Сочи',KGD:'Калининград',IKT:'Иркутск',VVO:'Владивосток',KHV:'Хабаровск',OVB:'Новосибирск',MRV:'Минеральные Воды',SVX:'Екатеринбург',MMK:'Мурманск',BJS:'Пекин',SYX:'Санья',BKK:'Бангкок',HKT:'Пхукет',CXR:'Нячанг',DXB:'Дубай',IST:'Стамбул',AYT:'Анталья',TAS:'Ташкент',EVN:'Ереван',SEL:'Сеул'};
+const add=(box,tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;box.append(e);return e};
+for(const k of Object.hasOwn(S,s)?[s]:Object.keys(S)){
+ const x=S[k],box=document.createElement('section');let url=x.url;
+ if(k==='aviasales'&&s===k&&route){
+  const [,a,d1,m1,b,d2,m2,n]=route;url+='search/'+f;
+  add(box,'h1',(names[a]||a)+(d2?' ⇄ ':' → ')+(names[b]||b));
+  add(box,'p',d1+'.'+m1+(d2?' – '+d2+'.'+m2:'')+', пассажиров: '+n+'. Точную цену и наличие покажет '+x.name+'.');
+ }else{add(box,'h1',x.name);add(box,'p',x.what)}
+ const go=add(box,'a','Открыть '+x.name,'go');go.rel='nofollow sponsored noopener';
+ go.href='https://tp.media/r?'+new URLSearchParams({campaign_id:x.c,erid:x.erid,marker:T.marker,p:x.p,sub_id:sub,trs:T.trs,u:url});
+ add(box,'small','Реклама. '+x.adv+', erid: '+x.erid);
+ document.getElementById('list').append(box);
+}
+</script></body></html>
