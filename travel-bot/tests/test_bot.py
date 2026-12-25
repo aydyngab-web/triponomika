@@ -1,0 +1,355 @@
+import datetime as dt
+import io
+import json
+import unittest
+from travelbot import budget, geo, parse
+from travelbot.bot import B_ALL, B_BUDGET, B_HOME, B_HOTELS, B_RADAR, MAX_RADARS, Bot
+from travelbot.catalog import PROVIDERS, Catalog
+from travelbot.chatstation import Attribution, campaign
+from travelbot.config import Config, load
+from travelbot.links import Links, aviasales
+from travelbot.prices import Fare, Prices, Unavailable, tp_call
+from travelbot.store import Store
+
+TODAY = dt.date(2027, 2, 10)
+NOW = dt.datetime(2027, 2, 10, 12, tzinfo=dt.timezone.utc).timestamp()
+CS = "cs_" + "a1B2" * 5
+
+
+class FakePrices:
+    def __init__(self, fares=(), down=False):
+        self.rows, self.down, self.calls = list(fares), down, []
+
+    def fares(self, *a):
+        self.calls.append(a)
+        if self.down:
+            raise Unavailable
+        return self.rows
+
+
+class Clock:
+    t = NOW
+
+    def __call__(self):
+        return self.t
+
+
+def partner_call(token, path, data=None):
+    return {"result": {"links": [{"code": "success", "partner_url": "https://example.test/x?erid=TESTerid1"}]}}
+
+
+class Base(unittest.TestCase):
+    def make(self, prices=None, cfg=None, call=partner_call, sent_ok=True):
+        self.cfg = cfg or Config(providers=("aviasales", "ostrovok"), chatstation=True)
+        self.store, self.out, self.clock = Store(), [], Clock()
+        self.prices = prices or FakePrices([Fare(9000, "2027-03-05"), Fare(9500, "2027-03-07", transfers=1)])
+        self.ok = sent_ok
+
+        def send(uid, text, markup):
+            self.out.append((uid, text, markup))
+            return self.ok
+        return Bot(self.cfg, self.store, self.prices, Links(self.cfg, call, self.clock), Catalog(self.cfg.providers),
+                   Attribution(self.store, self.cfg.chatstation), send, self.clock)
+
+    def urls(self, i=-1):
+        return [b["url"] for r in self.out[i][2].get("inline_keyboard", []) for b in r if "url" in b]
+
+
+class ParseTest(unittest.TestCase):
+    def trip(self, text, home=None):
+        return parse.trip(text, home, TODAY)
+
+    def test_routes(self):
+        T = parse.Trip
+        self.assertEqual(self.trip("Якутск Москва март"), T("YKS", "MOW", "2027-03"))
+        self.assertEqual(self.trip("в Москву из Якутска 15 марта"), T("YKS", "MOW", "2027-03-15"))
+        self.assertEqual(self.trip("из Санкт-Петербурга в Сочи 05.06 туда и обратно"), T("LED", "AER", "2027-06-05", True))
+        self.assertEqual(self.trip("в Казань в мае", "YKS"), T("YKS", "KZN", "2027-05"))
+
+    def test_past_month_moves_to_next_year(self):
+        self.assertEqual(parse.when("январь", TODAY), "2028-01")
+        self.assertEqual(parse.when("9 февраля", dt.date(2027, 2, 20)), "2028-02-09")
+        self.assertEqual(parse.when("февраль", TODAY), "2027-02")
+
+    def test_unclear(self):
+        for text in ("привет", "Москва март", "Якутск Москва", "Якутск Москва 31 июня", "Якутск Москва 01.02.2027",
+                     "Якутск Москва Сочи март", "Якутск Москва 05.13", "Якутск Москва март 2029", "из Якутска март"):
+            with self.subTest(text), self.assertRaises(parse.Unclear):
+                self.trip(text)
+        with self.assertRaises(parse.Unclear):
+            self.trip("Якутск март", "YKS")
+
+    def test_money(self):
+        for text, n in (("100000 июнь", 100000), ("100 000 июнь", 100000), ("150к", 150000), ("80 тыс на двоих", 80000),
+                        ("1,5 млн", 1500000), ("март 2027 до 15 000", 15000), ("Якутск Москва март 2027", None),
+                        ("15.03.2027", None), ("7 дней", None)):
+            with self.subTest(text):
+                self.assertEqual(parse.money(text), n)
+        self.assertEqual(parse.when("1.5 млн июнь", TODAY), "2027-06")
+
+    def test_party_and_nights(self):
+        self.assertEqual((parse.people("вдвоём"), parse.people("3 взрослых"), parse.people("июнь")), (2, 3, 1))
+        self.assertEqual((parse.nights("10 дней"), parse.nights("5 ночей"), parse.nights("")), (10, 5, 7))
+
+    def test_every_city_is_found_by_name(self):
+        for code, c in geo.CITIES.items():
+            self.assertEqual([x[1] for x in geo.find(c[0])], [code])
+
+
+class PricesTest(unittest.TestCase):
+    ROWS = [{"price": 9000, "departure_at": "2027-03-05T10:00:00+09:00", "transfers": 0},
+            {"price": 5000, "departure_at": "2027-02-01T10:00:00+09:00"}, {"price": 0, "departure_at": "2027-03-06"},
+            {"price": "x", "departure_at": "2027-03-06"}, {"departure_at": "2027-03-06"}, None]
+
+    def test_filters_and_caches(self):
+        calls = []
+        p = Prices("T", lambda *a: calls.append(a) or {"success": True, "data": self.ROWS}, Clock())
+        for _ in range(2):
+            self.assertEqual(p.fares("YKS", "MOW", "2027-03", False, TODAY), [Fare(9000, "2027-03-05")])
+        self.assertEqual(len(calls), 1)
+        self.assertNotIn("T", calls[0][1].split("?")[0].split("/"))
+
+    def test_no_key_or_bad_answer_is_unavailable(self):
+        for p in (Prices(""), Prices("T", lambda *a: {"success": False}), Prices("T", lambda *a: [])):
+            with self.assertRaises(Unavailable):
+                p.fares("YKS", "MOW", "2027-03", False, TODAY)
+
+    def test_network_error_hides_details(self):
+        def boom(*a, **k):
+            raise OSError("секрет T0KEN")
+        with self.assertRaises(Unavailable) as c:
+            tp_call("T0KEN", "/x", opener=boom)
+        self.assertNotIn("T0KEN", str(c.exception))
+
+    def test_token_only_in_header(self):
+        seen = []
+        tp_call("T0KEN", "/x", opener=lambda r, timeout: seen.append(r) or io.BytesIO(b"{}"))
+        self.assertNotIn("T0KEN", seen[0].full_url)
+        self.assertEqual(seen[0].get_header("X-access-token"), "T0KEN")
+
+
+class LinksTest(unittest.TestCase):
+    ON = Config(partner_links=True, tp_token="t", tp_marker="1", tp_trs="2")
+    P = PROVIDERS["aviasales"]
+
+    def test_off_by_default(self):
+        def never(*a):
+            self.fail("запрос при выключенных партнёрских ссылках")
+        link = Links(Config(tp_token="t", tp_marker="1", tp_trs="2"), never).make(self.P)
+        self.assertEqual((link.url, link.note), (self.P.url, ""))
+
+    def test_partner_link_is_marked_and_carries_campaign(self):
+        seen = []
+        links = Links(self.ON, lambda *a: seen.append(a[2]) or partner_call(*a))
+        for _ in range(2):
+            self.assertIn("Реклама. Авиасейлс (aviasales.ru), erid: TESTerid1", links.make(self.P, campaign=CS).note)
+        self.assertEqual([s["links"][0]["sub_id"] for s in seen], [CS])
+
+    def test_without_erid_falls_back_to_plain(self):
+        for url in ("https://example.test/x", "http://example.test/x?erid=a"):
+            bad = lambda *a: {"result": {"links": [{"code": "success", "partner_url": url}]}}
+            self.assertEqual(Links(self.ON, bad).make(self.P).url, self.P.url)
+
+    def test_foreign_address_rejected(self):
+        with self.assertRaises(ValueError):
+            Links(Config()).make(self.P, "https://evil.test/")
+
+    def test_aviasales_url(self):
+        self.assertEqual(aviasales("YKS", "MOW", "2027-03-05", "2027-03-12"), "https://www.aviasales.ru/search/YKS0503MOW12031")
+
+
+class DialogTest(Base):
+    def test_flights(self):
+        b = self.make()
+        b.on_text(1, "Якутск Москва март")
+        self.assertIn("9 000 ₽", self.out[-1][1])
+        self.assertEqual(self.urls()[0], "https://www.aviasales.ru/search/YKS0503MOW1")
+        self.assertNotIn("Реклама", self.out[-1][1])
+
+    def test_no_invented_prices_when_source_down(self):
+        b = self.make(FakePrices(down=True))
+        b.on_text(1, "Якутск Москва 5 марта")
+        self.assertNotIn("₽", self.out[-1][1])
+        self.assertEqual(self.urls(), ["https://www.aviasales.ru/search/YKS0503MOW1"])
+        b.on_text(1, B_BUDGET)
+        b.on_text(1, "из Якутска 150 000 июнь")
+        self.assertIn("подбор не считаю", self.out[-1][1])
+
+    def test_ad_note_visible_with_partner_links(self):
+        b = self.make(cfg=Config(partner_links=True, tp_token="t", tp_marker="1", tp_trs="2"))
+        b.on_text(1, "Якутск Москва март")
+        self.assertEqual(self.out[-1][1].count("Реклама."), 1)
+
+    def test_home(self):
+        b = self.make()
+        b.on_text(1, B_HOME)
+        b.on_text(1, "живу в Якутске")
+        b.on_text(1, "Москва март")
+        self.assertEqual(self.prices.calls[-1][:2], ("YKS", "MOW"))
+
+    def test_only_connected_services_visible(self):
+        b = self.make(cfg=Config())
+        b.on_text(1, B_HOTELS)
+        self.assertIn("не подключён", self.out[-1][1])
+        self.assertNotIn(B_HOTELS, json.dumps(b.menu(), ensure_ascii=False))
+        b.on_text(1, B_ALL)
+        self.assertEqual(self.urls(), ["https://www.aviasales.ru/"])
+        b = self.make(cfg=Config(providers=()))
+        b.on_text(1, "Якутск Москва март")
+        self.assertEqual((self.prices.calls, self.urls()), ([], []))
+        with self.assertRaises(ValueError):
+            Catalog(("casino",))
+
+    def test_groups_and_odd_updates_ignored(self):
+        b = self.make()
+        for u in ({}, {"message": {"chat": {"id": 1, "type": "group"}, "text": "Якутск"}},
+                  {"message": {"chat": {"id": 1, "type": "private"}, "photo": []}}, {"callback_query": {"from": {"id": 1}}}):
+            b.on_update(u)
+        self.assertEqual(self.out, [])
+
+    def test_forget(self):
+        b = self.make()
+        b.on_text(1, "/start " + CS)
+        b.on_text(1, B_RADAR)
+        b.on_text(1, "Якутск Москва март")
+        b.on_text(1, "/forget")
+        for t in ("radars", "opens"):
+            self.assertEqual(self.store.q("SELECT * FROM %s" % t), [])
+        self.assertIsNone(self.store.user(1)["campaign"])
+
+
+class BudgetTest(Base):
+    def test_total_for_party_fits(self):
+        p = FakePrices([Fare(20000, "2027-06-01", "2027-06-08"), Fare(1000, "2027-06-01", "2027-06-02")])
+        r = budget.pick(p, "YKS", "2027-06", 150000, 7, 2, "russia", TODAY)
+        self.assertTrue(r)
+        self.assertTrue(all(o.total <= 150000 and o.flight == 40000 and o.fare.nights == 7 for o in r))
+        self.assertTrue(all(not geo.CITIES[o.code][2] for o in r))
+        self.assertEqual([o.total for o in r], sorted(o.total for o in r))
+        kzn = next(o for o in r if o.code == "KZN")
+        self.assertEqual((kzn.stay, kzn.daily), (4500 * 7, 3500 * 7 * 2))
+
+    def test_dialog(self):
+        b = self.make(FakePrices([Fare(20000, "2027-06-01", "2027-06-08")]))
+        b.on_text(1, B_BUDGET)
+        b.on_text(1, "150 000 июнь")
+        self.assertIn("Откуда", self.out[-1][1])
+        b.on_text(1, "из Якутска 150 000 июнь 7 дней вдвоём")
+        self.assertIn("наша оценка", self.out[-1][1])
+        self.assertEqual(len(self.urls()), 3)
+
+
+class RadarTest(Base):
+    def start(self, text="Якутск Москва март", **kw):
+        b = self.make(FakePrices([Fare(10000, "2027-03-05")]), **kw)
+        b.on_text(1, B_RADAR)
+        b.on_text(1, text)
+        self.out.clear()
+        return b
+
+    def step(self, b, price):
+        self.prices.rows = [Fare(price, "2027-03-05")]
+        self.clock.t += 6 * 3600
+        n = len(self.out)
+        b.check_radars()
+        return len(self.out) - n
+
+    def test_drop_and_slow_slide(self):
+        b = self.start()
+        b.check_radars()
+        self.assertEqual(self.out, [])  # рано
+        self.assertEqual([self.step(b, p) for p in (9800, 9600, 9500, 9400, 9000)], [0, 0, 1, 0, 1])
+
+    def test_target(self):
+        b = self.start("Якутск Москва март до 8 000")
+        self.assertEqual([self.step(b, p) for p in (9000, 8000, 7900, 9000, 7900)], [0, 1, 0, 0, 1])
+
+    def test_failed_delivery_is_retried(self):
+        b = self.start()
+        self.ok = False
+        self.assertEqual(self.step(b, 9000), 1)
+        self.ok = True
+        self.assertEqual(self.step(b, 9000), 1)
+        self.assertEqual(self.step(b, 9000), 0)
+
+    def test_source_down_keeps_radar(self):
+        b = self.start()
+        self.prices.down = True
+        self.assertEqual(self.step(b, 1), 0)
+        self.prices.down = False
+        self.assertEqual(self.step(b, 9000), 1)
+
+    def test_limit_expiry_and_owner_only_off(self):
+        b = self.start()
+        for m in ("апрель", "май", "июнь", "июль", "август"):
+            b.on_text(1, B_RADAR)
+            b.on_text(1, "Якутск Москва " + m)
+        self.assertIn("Можно следить", self.out[-1][1])
+        rows = self.store.q("SELECT * FROM radars")
+        self.assertEqual(len(rows), MAX_RADARS)
+        cb = lambda uid: b.on_update({"callback_query": {"id": "1", "from": {"id": uid}, "data": "radar_off:%d" % rows[0]["id"]}})
+        cb(2)
+        self.assertEqual(len(self.store.q("SELECT * FROM radars")), MAX_RADARS)
+        cb(1)
+        self.assertEqual(len(self.store.q("SELECT * FROM radars")), MAX_RADARS - 1)
+        self.clock.t += 70 * 86400  # апрель идёт: он остаётся
+        self.prices.rows = []
+        b.check_radars()
+        self.assertEqual(self.store.q("SELECT min(whn) m FROM radars")[0]["m"], "2027-04")
+
+
+class ChatStationTest(Base):
+    def test_start_values(self):
+        self.assertEqual((campaign("chatstation"), campaign(CS)), ("chatstation", CS))
+        for bad in ("", "cs_short", CS + "\n", CS + "'; DROP", "cs_" + "a" * 33, "ivan@mail.ru", "cs_" + "я" * 20, None):
+            self.assertIsNone(campaign(bad))
+
+    def test_open_counted_once_without_personal_data(self):
+        b = self.make()
+        for _ in range(3):
+            b.on_text(777001, "/start " + CS)
+        b.on_text(777001, "/start мусор")
+        ev = b.attribution.events()
+        self.assertEqual([(e["type"], e["campaign"]) for e in ev], [("open", CS)])
+        self.assertNotIn("777001", json.dumps({k: v for k, v in ev[0].items() if k != "event_id"}))
+
+    def test_order_once_and_reversal(self):
+        a = Attribution(Store(), True)
+        self.assertEqual([a.order("tp", "ORDER-9", CS, 5000, s, NOW) for s in
+                          ("confirmed", "confirmed", "reversed", "reversed", "confirmed")], [True, False, True, False, False])
+        ev = a.events()
+        self.assertEqual([e["commission"] for e in ev], [5000, -5000])
+        self.assertEqual(ev[0]["order_ref"], ev[1]["order_ref"])
+        self.assertNotIn("ORDER-9", json.dumps(ev))
+        self.assertEqual(a.events(after=ev[0]["seq"]), ev[1:])
+
+    def test_reversal_first_blocks_late_confirmation(self):
+        a = Attribution(Store(), True)
+        self.assertFalse(a.order("tp", "1", CS, 5000, "reversed", NOW))
+        self.assertFalse(a.order("tp", "1", CS, 5000, "confirmed", NOW))
+        self.assertEqual(a.events(), [])
+
+    def test_bad_orders(self):
+        a = Attribution(Store(), True)
+        for args in ((CS, 1.5, "confirmed"), (CS, -1, "confirmed"), (CS, 1, "paid"), ("x", 1, "confirmed"), (CS, True, "confirmed")):
+            with self.assertRaises(ValueError):
+                a.order("tp", "1", *args, NOW)
+
+    def test_disabled_module_keeps_bot_working(self):
+        b = self.make(cfg=Config())
+        b.on_text(1, "/start " + CS)
+        self.assertEqual(len(self.out), 1)
+        self.assertFalse(b.attribution.order("tp", "1", CS, 1, "confirmed", NOW))
+        self.assertEqual(self.store.q("SELECT * FROM events"), [])
+
+
+class ConfigTest(unittest.TestCase):
+    def test_defaults_are_safe_and_secrets_hidden(self):
+        c = load({})
+        self.assertEqual((c.partner_links, c.chatstation, c.providers), (False, False, ("aviasales",)))
+        c = load({"TRAVEL_BOT_TOKEN": "SEC1", "TRAVEL_TP_TOKEN": "SEC2", "TRAVEL_TP_MARKER": "SEC3"})
+        self.assertNotIn("SEC", repr(c))
+
+
+if __name__ == "__main__":
+    unittest.main()
