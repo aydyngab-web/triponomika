@@ -61,7 +61,7 @@ def main():
             bot.on_update(u)
         except Exception as ex:
             log.error("обработка: %s", type(ex).__name__)
-            tg.send(uid, "Не получилось обработать запрос. Попробуйте ещё раз.", bot.menu())
+            tg.send(uid, "Не получилось обработать запрос. Попробуйте ещё раз.", bot.menu(uid))
 
     def background():
         while True:

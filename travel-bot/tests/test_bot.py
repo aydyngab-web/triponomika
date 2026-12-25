@@ -324,6 +324,46 @@ class ButtonsTest(Base):
             self.assertIn("устарела", self.out[-1][1])
 
 
+class PickScreenTest(Base):
+    def app(self, **q):
+        self.b.on_update({"message": {"chat": {"id": 1, "type": "private"}, "web_app_data": {"data": json.dumps(q)}}})
+
+    def setUp(self):
+        self.b = self.make(FakePrices([Fare(20000, "2027-06-01", "2027-06-08")]), Config(providers=tuple(PROVIDERS), site="https://site.test/t/go.html"))
+
+    def test_menu_opens_screen_with_home(self):
+        self.b.on_text(1, "/start")
+        self.assertEqual(len(self.out), 1)
+        first = self.out[-1][2]["keyboard"][0][0]
+        self.assertEqual(first["web_app"]["url"], "https://site.test/t/pick.html?k=f")
+        self.store.set(1, home="IKT")
+        self.assertEqual(self.b.menu(1)["keyboard"][1][1]["web_app"]["url"], "https://site.test/t/pick.html?k=b&h=IKT")
+        self.assertNotIn("web_app", json.dumps(self.make().menu(1)))
+
+    def test_choices(self):
+        self.app(k="f", o="IKT", d="MOW", m="2027-06", r=1)
+        self.assertEqual(self.prices.calls[-1][:4], ("IKT", "MOW", "2027-06", True))
+        self.assertEqual(self.store.user(1)["home"], "IKT")
+        self.app(k="r", o="IKT", d="MOW", m="2027-06", r=1, t=15000)
+        self.assertIn("при цене 15 000 ₽", self.out[-1][1])
+        self.app(k="r", o="IKT", d="LED", m="2027-06", r=1, t=0)
+        self.assertIn("хотя бы на 5%", self.out[-1][1])
+        self.app(k="b", o="IKT", a=300000, m="2027-06", n=7, p=2, z="sea")
+        self.assertIn("взрослых: 2, до 300 000 ₽", self.out[-1][1])
+
+    def test_bad_choices(self):
+        good = dict(k="f", o="IKT", d="MOW", m="2027-06", r=1)
+        bud = dict(k="b", o="IKT", a=300000, m="2027-06", n=7, p=2, z="sea")
+        for q in ({}, dict(good, k="x"), dict(good, k=[]), dict(good, o="XXX"), dict(good, d="IKT"), dict(good, m="2027-01"), dict(good, m="2029-01"),
+                  dict(good, r="1"), dict(good, r=True), dict(good, k="r", t=-1), dict(good, k="r"), dict(bud, a=1), dict(bud, p=10), dict(bud, n=0), dict(bud, z="<b>")):
+            with self.subTest(q):
+                self.app(**q)
+                self.assertIn("не распознан", self.out[-1][1])
+        self.b.on_app(1, "[" * 400)
+        self.b.on_app(1, "5")
+        self.assertEqual(self.prices.calls, [])
+
+
 class WorkerTest(unittest.TestCase):
     def test_people_do_not_wait_for_each_other_and_order_is_kept(self):
         gate, done, seen = threading.Event(), threading.Event(), []

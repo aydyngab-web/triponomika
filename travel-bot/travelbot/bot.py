@@ -1,8 +1,10 @@
 """Диалог и запуск. Логика ничего не знает о сети: отправка, цены и ссылки передаются снаружи."""
 import datetime as dt
 import html
+import json
 import re
 import time
+from urllib.parse import urlencode
 from . import budget, geo, parse
 from .catalog import CATEGORIES, PROVIDERS
 from .links import aviasales
@@ -32,14 +34,21 @@ class Bot:
     def today(self):
         return dt.datetime.fromtimestamp(self.now(), dt.timezone(dt.timedelta(hours=3))).date()
 
-    def menu(self):
+    def menu(self, uid=None):
+        """Нижние кнопки. С сайтом билеты, радар и бюджет сразу открывают экран выбора pick.html."""
         have = self.catalog.categories()
         first = [t for c, t in (("flights", B_FLIGHTS), ("hotels", B_HOTELS)) if c in have]
         rows = [first] if first else []
         if "flights" in have:
             rows.append([B_RADAR, B_BUDGET])
-        rows.append([B_ALL, B_HOME])
-        return {"keyboard": [[{"text": t} for t in r] for r in rows], "resize_keyboard": True}
+        rows.append([B_ALL] if self.cfg.site else [B_ALL, B_HOME])
+        pages = {}
+        if self.cfg.site:
+            home = self.store.user(uid)["home"] if uid else None
+            page = self.cfg.site.rsplit("/", 1)[0] + "/pick.html?"
+            pages = {t: {"web_app": {"url": page + urlencode({"k": k, **({"h": home} if home else {})})}}
+                     for t, k in ((B_FLIGHTS, "f"), (B_RADAR, "r"), (B_BUDGET, "b"))}
+        return {"keyboard": [[{"text": t, **pages.get(t, {})} for t in r] for r in rows], "resize_keyboard": True}
 
     def button(self, uid, provider, text, url=None):
         link = self.links.make(provider, url, self.store.user(uid)["campaign"])
@@ -58,7 +67,7 @@ class Bot:
     def reply(self, uid, text, buttons=None):
         """buttons: список (ряд кнопок, рекламная пометка). Пометки всегда попадают в текст сообщения."""
         if not buttons:
-            return self.send(uid, text, self.menu())
+            return self.send(uid, text, self.menu(uid))
         notes = list(dict.fromkeys(n for _, n in buttons if n))
         if notes:
             text += "\n\n" + html.escape("\n".join(notes))
@@ -144,15 +153,48 @@ class Bot:
                 self.on_button(q["from"]["id"], q["data"][:64])
             return
         msg = upd.get("message") or {}
+        app = (msg.get("web_app_data") or {}).get("data")
+        if (msg.get("chat") or {}).get("type") == "private" and isinstance(app, str):
+            return self.on_app(msg["chat"]["id"], app[:500])
         if (msg.get("chat") or {}).get("type") != "private" or not isinstance(msg.get("text"), str):
             return
         self.on_text(msg["chat"]["id"], msg["text"].strip()[:500])
+
+    def on_app(self, uid, raw):
+        """Выбор с экрана pick.html. Данные приходят от клиента: принимается только ожидаемое."""
+        try:
+            q = json.loads(raw)
+            k, o, m = q["k"], q["o"], q["m"]
+            number = lambda key, low, high: q[key] if type(q[key]) is int and low <= q[key] <= high else 1 / 0
+            if not (k in MODES and o in geo.CITIES and re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", m)
+                    and self.today().isoformat()[:7] <= m <= (self.today() + dt.timedelta(days=360)).isoformat()[:7]):
+                raise ValueError
+            if k == "b":
+                if q["z"] not in ("all", "russia", "abroad", "sea"):
+                    raise ValueError
+                args = number("a", 5000, 10_000_000), m, number("n", 1, 30), number("p", 1, 9), q["z"]
+            else:
+                if q["d"] not in geo.CITIES or q["d"] == o:
+                    raise ValueError
+                t = parse.Trip(o, q["d"], m, bool(number("r", 0, 1)))
+                target = number("t", 0, 9_999_999) if k == "r" else 0
+        except (ValueError, KeyError, TypeError, ZeroDivisionError, RecursionError):
+            return self.reply(uid, "Выбор не распознан. Откройте экран ещё раз кнопкой внизу.")
+        if not self.catalog.providers("flights"):
+            return self.reply(uid, "Этот раздел пока не подключён.")
+        self.store.set(uid, home=o, mode=None)
+        if k == "b":
+            return self.show_budget(uid, o, *args)
+        return self.show_flights(uid, t) if k == "f" else self.set_radar(uid, t, target or None)
 
     def on_text(self, uid, text):
         if re.match(r"/start\b", text):
             self.attribution.opened(uid, text[6:].strip(), self.now())
             self.store.set(uid, mode=None)
-            self.reply(uid, "Поиск билетов, радар цен и подбор поездки по бюджету. Бесплатно, без подписки и наценок.")
+            about = "Поиск билетов, радар цен и подбор поездки по бюджету. Бесплатно, без подписки и наценок."
+            if self.cfg.site:
+                return self.reply(uid, about + "\n\nНажмите «%s» внизу. Можно и написать: «Якутск Москва март»." % B_FLIGHTS)
+            self.reply(uid, about)
             if not self.catalog.providers("flights"):
                 return None
             home = self.store.user(uid)["home"]
