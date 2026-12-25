@@ -17,7 +17,8 @@ for(const k of Object.hasOwn(S,s)?[s]:Object.keys(S)){
  const x=S[k],box=document.createElement('section');let url=x.url;
  if(k==='aviasales'&&s===k&&route){
   const [,a,d1,m1,b,d2,m2,n]=route;url+='search/'+f;
-  add(box,'h1',(names[a]||a)+(d2?' ⇄ ':' → ')+(names[b]||b));
+  const h=add(box,'h1',''),show=()=>{h.textContent=(names[a]||a)+(d2?' ⇄ ':' → ')+(names[b]||b)};show();
+  if(!names[a]||!names[b])fetch('flight-cities.json').then(r=>r.json()).then(n=>{names[a]??=n[a];names[b]??=n[b];show()}).catch(()=>{});
   add(box,'p',d1+'.'+m1+(d2?' – '+d2+'.'+m2:'')+', пассажиров: '+n+'. Точную цену и наличие покажет '+x.name+'.');
  }else{add(box,'h1',x.name);add(box,'p',x.what)}
  const go=add(box,'a','Открыть '+x.name,'go');go.rel='nofollow sponsored noopener';
