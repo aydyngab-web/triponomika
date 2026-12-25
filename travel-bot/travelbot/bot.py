@@ -13,12 +13,11 @@ B_BUDGET, B_ALL, B_HOME = "💰 Подбор по бюджету", "🧭 Все 
 EXTRAS = (("hotels", "🏨 Отель"), ("transfers", "🚕 Трансфер"), ("insurance", "🛡 Страховка"))
 MAX_RADARS, RADAR_EVERY = 5, 6 * 3600
 PRICE_NOTE = "Цены из недавних поисков Авиасейлс, на одного. Точную цену и наличие проверьте на сайте."
-ASK = {
-    "flights": "Напишите маршрут и месяц или дату. Например:\nЯкутск Москва март\nв Сочи 15 июня туда и обратно",
-    "radar": "Напишите маршрут для радара. Можно указать желаемую цену. Например:\nЯкутск Москва март до 15 000",
-    "budget": "Напишите сумму на всю поездку, месяц, срок и сколько вас. Например:\n150 000 июнь 7 дней вдвоём море",
-    "home": "Из какого города вы обычно летаете?",
-}
+HOMES = ("MOW", "LED", "YKS", "OVB", "SVX", "KZN", "KJA", "IKT", "VVO", "KHV", "KRR", "UFA")
+POPULAR = ("MOW", "LED", "AER", "KZN", "KGD", "MRV", "IST", "AYT", "DXB", "BKK", "HKT", "BJS")
+AMOUNTS = (50, 100, 150, 200, 300, 500)  # тысяч рублей
+MODES = {"f": None, "r": "radar", "b": "budget"}
+PEOPLE = ("Один", "Вдвоём", "Втроём", "Вчетвером")
 
 
 def rub(n):
@@ -66,13 +65,83 @@ class Bot:
         return self.send(uid, text, {"inline_keyboard": [row for row, _ in buttons]})
 
     # --- входящие ---
+    @staticmethod
+    def grid(items, width=3):
+        """Кнопки [(текст, данные)] рядами в формате reply()."""
+        row = [{"text": t, "callback_data": d} for t, d in items]
+        return [(row[i:i + width], "") for i in range(0, len(row), width)]
+
+    def months(self, data, count=9):
+        """Кнопки ближайших месяцев. data: строка, куда подставляется месяц."""
+        y, m = self.today().year, self.today().month
+        items = []
+        for i in range(count):
+            n = m - 1 + i
+            year, month = y + n // 12, n % 12 + 1
+            items.append((parse.MONTH_NAMES[month - 1] + (" %d" % year if month == 1 and i else ""), data % ("%d-%02d" % (year, month))))
+        return self.grid(items)
+
+    def ask_home(self, uid, kind="f", dest=""):
+        self.store.set(uid, mode="home:%s:%s" % (kind, dest))  # помним, зачем спросили
+        self.reply(uid, "Откуда летим? Выберите город или напишите его.",
+                   self.grid([(geo.name(c), "h:%s:%s:%s" % (kind, c, dest)) for c in HOMES if c != dest]))
+
+    def home_chosen(self, uid, kind, home, dest):
+        self.store.set(uid, home=home, mode=MODES[kind])
+        if kind == "b":
+            return self.ask_amount(uid)
+        if dest in geo.CITIES and dest != home:
+            return self.ask_month(uid, kind, home, dest)
+        return self.ask_dest(uid, kind, home)
+
+    def ask_dest(self, uid, kind, home):
+        self.reply(uid, "<b>%s → ?</b>\nВыберите город или напишите запрос: «в Сочи 15 июня туда и обратно»." % geo.name(home),
+                   self.grid([(geo.name(c), "d:%s:%s:%s" % (kind, home, c)) for c in POPULAR if c != home]))
+
+    def ask_month(self, uid, kind, origin, dest, both=False):
+        self.reply(uid, "<b>%s %s %s</b>\nКогда летим? Выберите месяц." % (geo.name(origin), "⇄" if both else "→", geo.name(dest)),
+                   self.months("m:%s:%s:%s:%%s:%d" % (kind, origin, dest, both)))
+
+    def ask_amount(self, uid):
+        self.reply(uid, "Сумма на всю поездку? Выберите или напишите всё сразу: «150 000 июнь 7 дней вдвоём море».",
+                   self.grid([("%d тыс." % a, "b:%d" % a) for a in AMOUNTS]))
+
+    def on_button(self, uid, data):
+        """Данные кнопок приходят от клиента, поэтому проверяются так же строго, как текст."""
+        kind, _, rest = data.partition(":")
+        a = rest.split(":")
+        city = lambda c: c in geo.CITIES
+        month = lambda s: re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])(-[0-3]\d)?", s)
+        if kind == "radar_off" and re.fullmatch(r"\d{1,18}", rest):
+            n = self.store.run("DELETE FROM radars WHERE id=? AND uid=?", int(rest), uid)
+            return self.reply(uid, "Радар выключен." if n else "Этот радар уже выключен.")
+        if not self.catalog.providers("flights"):
+            return self.reply(uid, "Этот раздел пока не подключён.")
+        user = self.store.user(uid)
+        if kind == "h" and len(a) == 3 and a[0] in MODES and city(a[1]):
+            return self.home_chosen(uid, *a)
+        if kind == "d" and len(a) == 3 and a[0] in ("f", "r") and city(a[1]) and city(a[2]) and a[1] != a[2]:
+            return self.ask_month(uid, *a)
+        if kind == "m" and len(a) == 5 and a[0] in ("f", "r") and city(a[1]) and city(a[2]) and a[1] != a[2] and month(a[3]) and a[4] in ("0", "1"):
+            if a[3] < self.today().isoformat()[:len(a[3])]:
+                return self.ask_month(uid, a[0], a[1], a[2], a[4] == "1")
+            t = parse.Trip(a[1], a[2], a[3], a[4] == "1")
+            return self.show_flights(uid, t) if a[0] == "f" else self.set_radar(uid, t, None)
+        if kind == "b" and a[0].isdigit() and int(a[0]) in AMOUNTS:
+            if len(a) == 1:
+                return self.reply(uid, "Когда поездка?", self.months("b:%s:%%s" % a[0]))
+            if len(a) == 2 and month(a[1]):
+                return self.reply(uid, "Сколько взрослых?", self.grid(
+                    [(p, "b:%s:%s:%d" % (a[0], a[1], i)) for i, p in enumerate(PEOPLE, 1)], 2))
+            if len(a) == 3 and month(a[1]) and a[2] in ("1", "2", "3", "4") and user["home"]:
+                return self.show_budget(uid, user["home"], int(a[0]) * 1000, a[1], 7, int(a[2]), "all")
+        self.reply(uid, "Кнопка устарела. Выберите раздел внизу.")
+
     def on_update(self, upd):
         if "callback_query" in upd:
             q = upd["callback_query"]
-            m = re.fullmatch(r"radar_off:(\d{1,18})", q.get("data") or "")
-            if m:
-                n = self.store.run("DELETE FROM radars WHERE id=? AND uid=?", int(m[1]), q["from"]["id"])
-                self.reply(q["from"]["id"], "Радар выключен." if n else "Этот радар уже выключен.")
+            if isinstance(q.get("data"), str):
+                self.on_button(q["from"]["id"], q["data"][:64])
             return
         msg = upd.get("message") or {}
         if (msg.get("chat") or {}).get("type") != "private" or not isinstance(msg.get("text"), str):
@@ -83,14 +152,18 @@ class Bot:
         if re.match(r"/start\b", text):
             self.attribution.opened(uid, text[6:].strip(), self.now())
             self.store.set(uid, mode=None)
-            return self.reply(uid, "Поиск билетов, радар цен и подбор поездки по бюджету. Бесплатно, без подписки и наценок.\n\n" + ASK["flights"])
+            self.reply(uid, "Поиск билетов, радар цен и подбор поездки по бюджету. Бесплатно, без подписки и наценок.")
+            if not self.catalog.providers("flights"):
+                return None
+            home = self.store.user(uid)["home"]
+            return self.ask_dest(uid, "f", home) if home else self.ask_home(uid)
         if text == "/help":
             return self.reply(uid, "Кнопки внизу открывают поиск, радар и подбор по бюджету.\n/radars покажет ваши радары, "
                               "/forget удалит ваши данные.\n\nКнопки ведут на сервисы напрямую или через сайт Трипономики. Партнёрские ссылки отмечены словом «Реклама»: "
                               "сервис может заплатить боту комиссию, для вас цена не меняется.")
         if text == "/forget":
             self.store.forget(uid)
-            return self.reply(uid, "Ваш город и радары удалены.")
+            return self.reply(uid, "Ваш город и радары удалены. Из резервных копий они исчезнут через 7 дней.")
         if text == "/radars":
             return self.show_radars(uid)
         if text == B_ALL:
@@ -101,14 +174,31 @@ class Bot:
         if mode:
             if mode != "home" and not self.catalog.providers("flights"):
                 return self.reply(uid, "Этот раздел пока не подключён.")
-            self.store.set(uid, mode=mode)
-            return self.reply(uid, ASK[mode])
+            self.store.set(uid, mode=None if mode in ("flights", "home") else mode)
+            home = self.store.user(uid)["home"]
+            if mode == "home" or not home:
+                return self.ask_home(uid, {"radar": "r", "budget": "b"}.get(mode, "f"))
+            return self.ask_amount(uid) if mode == "budget" else self.ask_dest(uid, "r" if mode == "radar" else "f", home)
         user = self.store.user(uid)
         mode = user["mode"] or "flights"
-        if mode != "home" and not self.catalog.providers("flights"):
+        if mode.startswith("home:"):
+            _, kind, dest = mode.split(":")
+            found = geo.find(text)
+            if len(found) == 1 and not parse.money(text) and not re.search(r"\d", text) and not self.has_date(text):
+                return self.home_chosen(uid, kind, found[0][1], dest)
+            mode = MODES[kind] or "flights"  # вместо города человек сразу написал весь запрос
+            self.store.set(uid, mode=MODES[kind])
+        if not self.catalog.providers("flights"):
             return self.reply(uid, "Выберите раздел кнопкой внизу.")
         try:
-            {"flights": self.do_flights, "radar": self.do_radar, "budget": self.do_budget, "home": self.do_home}[mode](uid, user, text)
+            {"flights": self.do_flights, "radar": self.do_radar, "budget": self.do_budget}.get(mode, self.do_flights)(uid, user, text)
+        except parse.NeedOrigin as ex:
+            self.ask_home(uid, "r" if mode == "radar" else "f", ex.dest)
+        except parse.NeedDate as ex:
+            self.ask_month(uid, "r" if mode == "radar" else "f", ex.origin, ex.dest, ex.round_trip)
+        except parse.NoCity as ex:
+            names = [geo.name(c) for c in geo.suggest(text)]
+            self.reply(uid, "Город не распознан. Возможно, это %s? Напишите запрос ещё раз." % " или ".join(names) if names else str(ex))
         except parse.Unclear as ex:
             self.reply(uid, str(ex))
 
@@ -126,15 +216,22 @@ class Bot:
         self.reply(uid, "<b>Сервисы для поездки</b>\nПоиск и оплата проходят на сайте сервиса." if rows
                    else "Сервисы пока не подключены.", rows)
 
-    def do_home(self, uid, user, text):
-        found = geo.find(text)
-        if len(found) != 1:
-            raise parse.Unclear("Город не распознан. Напишите один город, например: Якутск.")
-        self.store.set(uid, home=found[0][1], mode=None)
-        self.reply(uid, "Город сохранён: %s. Теперь можно писать только город назначения." % geo.name(found[0][1]))
+    def has_date(self, text):
+        try:
+            return parse.when(text, self.today()) is not None
+        except parse.Unclear:
+            return True
 
     def do_flights(self, uid, user, text):
-        t = parse.trip(text, user["home"], self.today())
+        self.show_flights(uid, parse.trip(text, user["home"], self.today()))
+
+    def more(self, t):
+        """Ряд под ценами: другой вид поиска и радар в одно нажатие."""
+        data = "%s:%s:%s:" % (t.origin, t.dest, t.when)
+        return self.grid([("→ В одну сторону" if t.round_trip else "⇄ Туда и обратно", "m:f:%s%d" % (data, not t.round_trip)),
+                          ("🔔 Следить за ценой", "m:r:%s%d" % (data, t.round_trip))], 2)
+
+    def show_flights(self, uid, t):
         p = PROVIDERS["aviasales"]
         title = "<b>%s %s %s</b>, %s" % (geo.name(t.origin), "⇄" if t.round_trip else "→", geo.name(t.dest), parse.human(t.when))
         day = t.when if len(t.when) == 10 and not t.round_trip else None
@@ -143,10 +240,10 @@ class Bot:
             fares = self.prices.fares(t.origin, t.dest, t.when, t.round_trip, self.today())
         except Unavailable:
             return self.reply(uid, title + "\nЦены сейчас недоступны. Их можно посмотреть на сайте.",
-                              [self.button(uid, p, "Открыть Авиасейлс", fallback)] + self.extras(uid))
+                              [self.button(uid, p, "Открыть Авиасейлс", fallback)] + self.more(t) + self.extras(uid))
         if not fares:
             return self.reply(uid, title + "\nНедавних цен по этому маршруту нет. Проверьте на сайте или выберите другой месяц.",
-                              [self.button(uid, p, "Открыть Авиасейлс", fallback)] + self.extras(uid))
+                              [self.button(uid, p, "Открыть Авиасейлс", fallback)] + self.more(t) + self.extras(uid))
         best, seen = [], set()
         for f in fares:
             if (f.depart, f.back) not in seen:
@@ -157,7 +254,7 @@ class Bot:
                  for f in best]
         self.reply(uid, title + "\n\n" + "\n".join(lines) + "\n\n" + PRICE_NOTE,
                    [self.button(uid, p, "%s · от %s" % (self.dates(f), rub(f.price)), aviasales(t.origin, t.dest, f.depart, f.back))
-                    for f in best] + self.extras(uid))
+                    for f in best] + self.more(t) + self.extras(uid))
 
     @staticmethod
     def dates(f):
@@ -174,9 +271,11 @@ class Bot:
         origin = found[0][1] if found else user["home"]
         if not origin:
             raise parse.Unclear("Откуда летим? Допишите город, например: из Якутска 150 000 июнь 7 дней.")
-        nights, people = parse.nights(text), parse.people(text)
+        self.show_budget(uid, origin, amount, month[:7], parse.nights(text), parse.people(text), budget.where(text))
+
+    def show_budget(self, uid, origin, amount, month, nights, people, zone):
         try:
-            options = budget.pick(self.prices, origin, month[:7], amount, nights, people, budget.where(text), self.today())
+            options = budget.pick(self.prices, origin, month, amount, nights, people, zone, self.today())
         except Unavailable:
             return self.reply(uid, "Цены сейчас недоступны, поэтому подбор не рассчитан. Попробуйте позже.")
         if not options:
@@ -193,12 +292,13 @@ class Bot:
 
     # --- радар ---
     def do_radar(self, uid, user, text):
-        t = parse.trip(text, user["home"], self.today())
-        target = parse.money(text)
+        self.set_radar(uid, parse.trip(text, user["home"], self.today()), parse.money(text))
+
+    def set_radar(self, uid, t, target):
         fresh = not self.store.q("SELECT 1 FROM radars WHERE uid=? AND origin=? AND dest=? AND whn=? AND round=?",
                                  uid, t.origin, t.dest, t.when, t.round_trip)
         if fresh and self.store.q("SELECT count(*) n FROM radars WHERE uid=?", uid)[0]["n"] >= MAX_RADARS:
-            raise parse.Unclear("Одновременно работает до %d радаров. Выключите лишний: /radars." % MAX_RADARS)
+            return self.reply(uid, "Одновременно работает до %d радаров. Выключите лишний: /radars." % MAX_RADARS)
         try:
             fares = self.prices.fares(t.origin, t.dest, t.when, t.round_trip, self.today())
         except Unavailable:

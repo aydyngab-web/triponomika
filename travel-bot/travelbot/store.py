@@ -1,7 +1,9 @@
 """SQLite. О пользователе хранится только номер чата, город вылета и его радары."""
+import os
 import sqlite3
 import threading
 import uuid
+from pathlib import Path
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, home TEXT, mode TEXT, campaign TEXT);
@@ -52,6 +54,29 @@ class Store:
             self.run("INSERT OR REPLACE INTO meta VALUES(?,?)", key, str(value))
         rows = self.q("SELECT v FROM meta WHERE k=?", key)
         return rows[0]["v"] if rows else None
+
+    def backup(self, folder, day, keep=7):
+        """Копия базы раз в день. Готовый файл появляется целиком, старше keep дней удаляются."""
+        folder = Path(folder)
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        target = folder / ("travel-%s.sqlite3" % day)
+        if target.exists():
+            return False
+        tmp = folder / "tmp.sqlite3"
+        tmp.unlink(missing_ok=True)
+        os.close(os.open(tmp, os.O_CREAT | os.O_WRONLY, 0o600))
+        copy = sqlite3.connect(tmp)
+        try:
+            with self.lock:
+                self.db.backup(copy)
+            if copy.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise sqlite3.DatabaseError("копия повреждена")
+        finally:
+            copy.close()
+        tmp.rename(target)
+        for old in sorted(folder.glob("travel-????-??-??.sqlite3"))[:-keep]:
+            old.unlink()
+        return True
 
     def add_event(self, type_, campaign, now, ref=None, commission=None):
         self.run("INSERT INTO events(event_id,type,campaign,at,order_ref,commission) VALUES(?,?,?,?,?,?)",

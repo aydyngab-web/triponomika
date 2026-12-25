@@ -22,6 +22,22 @@ class Unclear(ValueError):
     """Текст ошибки показывается пользователю."""
 
 
+class NeedOrigin(Unclear):
+    def __init__(self, dest):
+        super().__init__("Откуда летим?")
+        self.dest = dest
+
+
+class NeedDate(Unclear):
+    def __init__(self, origin, dest, round_trip):
+        super().__init__("Когда летим?")
+        self.origin, self.dest, self.round_trip = origin, dest, round_trip
+
+
+class NoCity(Unclear):
+    pass
+
+
 def when(text, today):
     """Месяц или дата. Прошедшие переносятся на следующий год. None, если даты нет."""
     s = geo.normalize(text)
@@ -63,7 +79,7 @@ def when(text, today):
 def trip(text, home, today):
     found = geo.find(text)
     if not found:
-        raise Unclear("Город не распознан. Напишите, например: Якутск Москва март.")
+        raise NoCity("Город не распознан. Напишите, например: Якутск Москва март.")
     if len(found) > 2:
         raise Unclear("В запросе больше двух городов. Напишите один маршрут.")
     if len(found) == 2:
@@ -76,14 +92,14 @@ def trip(text, home, today):
             raise Unclear("Куда летим? Напишите оба города.")
         a, b = home, code
         if not a:
-            raise Unclear("Откуда летим? Напишите оба города, например: Якутск Москва март.")
+            raise NeedOrigin(b)
         if a == b:
             raise Unclear("Город вылета и прилёта совпали. Напишите оба города.")
     date = when(text, today)
+    both = bool(re.search(r"\bобратно\b", geo.normalize(text)))
     if not date:
-        raise Unclear("Когда летим? Добавьте месяц или дату, например: март или 15 марта.")
-    s = geo.normalize(text)
-    return Trip(a, b, date, bool(re.search(r"туда[ и,]+обратно|\bобратно\b", s)))
+        raise NeedDate(a, b, both)
+    return Trip(a, b, date, both)
 
 
 def money(text):

@@ -1,7 +1,13 @@
 import datetime as dt
 import io
 import json
+import os
+import sqlite3
+import tempfile
+import threading
+import time
 import unittest
+from pathlib import Path
 from travelbot import budget, geo, parse
 from travelbot.bot import B_ALL, B_BUDGET, B_HOME, B_HOTELS, B_RADAR, MAX_RADARS, Bot
 from travelbot.catalog import PROVIDERS, Catalog
@@ -10,6 +16,7 @@ from travelbot.config import Config, load
 from travelbot.links import Links, aviasales
 from travelbot.prices import Fare, Prices, Unavailable, tp_call
 from travelbot.store import Store
+from travelbot.worker import Dispatcher
 
 TODAY = dt.date(2027, 2, 10)
 NOW = dt.datetime(2027, 2, 10, 12, tzinfo=dt.timezone.utc).timestamp()
@@ -92,8 +99,18 @@ class ParseTest(unittest.TestCase):
         self.assertEqual((parse.nights("10 дней"), parse.nights("5 ночей"), parse.nights("")), (10, 5, 7))
 
     def test_every_city_is_found_by_name(self):
-        for code, c in geo.CITIES.items():
+        for code, c in geo.DEST.items():
             self.assertEqual([x[1] for x in geo.find(c[0])], [code])
+        for text, codes in (("Из Нижнего Новгорода в Ростов-на-Дону", ["GOJ", "ROV"]), ("Красноярск Тбилиси", ["KJA", "TBS"]),
+                            ("KJA TBS", ["KJA", "TBS"]), ("в Южно-Сахалинск", ["UUS"]), ("на Бали", ["DPS"])):
+            self.assertEqual([x[1] for x in geo.find(text)], codes)
+
+    def test_plain_words_are_not_cities(self):
+        self.assertEqual(geo.find("хочу полететь по России в мае с мамой, тур или билеты туда и обратно вдвоём на море до 50 тысяч, либо летом"), [])
+
+    def test_typos_are_suggested(self):
+        self.assertEqual(geo.suggest("Краснаярск"), ["KJA"])
+        self.assertEqual(geo.suggest("спасибо большое"), [])
 
 
 class PricesTest(unittest.TestCase):
@@ -200,7 +217,7 @@ class DialogTest(Base):
         self.assertIn("s=aviasales", rows[0][0]["url"])
         b = self.make(cfg=Config())
         b.on_text(1, "Якутск Москва март")
-        self.assertEqual(len(self.out[-1][2]["inline_keyboard"]), 2)  # неподключённых кнопок нет
+        self.assertEqual(len(self.out[-1][2]["inline_keyboard"]), 3)  # неподключённых кнопок нет
 
     def test_home(self):
         b = self.make()
@@ -240,13 +257,123 @@ class DialogTest(Base):
         self.assertIsNone(self.store.user(1)["campaign"])
 
 
+class ButtonsTest(Base):
+    def tap(self, b, label, uid=1):
+        """Нажимает кнопку с таким текстом в последнем сообщении."""
+        data = [x["callback_data"] for r in self.out[-1][2]["inline_keyboard"] for x in r if x["text"] == label and "callback_data" in x]
+        self.assertEqual(len(data), 1, label)
+        self.assertLessEqual(len(data[0].encode()), 64)
+        b.on_update({"callback_query": {"id": "1", "from": {"id": uid}, "data": data[0]}})
+
+    def test_flight_without_typing(self):
+        b = self.make()
+        b.on_text(1, "/start chatstation")
+        for label in ("Якутск", "Москва", "март"):
+            self.tap(b, label)
+        self.assertEqual(self.prices.calls[-1][:4], ("YKS", "MOW", "2027-03", False))
+        self.tap(b, "⇄ Туда и обратно")
+        self.assertTrue(self.prices.calls[-1][3])
+        self.tap(b, "🔔 Следить за ценой")
+        self.assertIn("Радар включён", self.out[-1][1])
+        self.assertEqual(self.store.q("SELECT round FROM radars")[0]["round"], 1)
+
+    def test_radar_and_budget_without_typing(self):
+        b = self.make(FakePrices([Fare(20000, "2027-06-01", "2027-06-08")]))
+        b.on_text(1, B_RADAR)
+        for label in ("Казань", "Сочи", "июнь"):
+            self.tap(b, label)
+        self.assertIn("Радар включён: Казань → Сочи", self.out[-1][1])
+        b.on_text(1, B_BUDGET)
+        for label in ("200 тыс.", "июнь", "Вдвоём"):
+            self.tap(b, label)
+        self.assertIn("взрослых: 2, до 200 000 ₽", self.out[-1][1])
+
+    def test_missing_parts_are_asked(self):
+        b = self.make()
+        b.on_text(1, "Сочи июнь")
+        self.assertIn("Откуда", self.out[-1][1])
+        b.on_text(1, "Красноярск")
+        self.assertIn("Красноярск → Сочи", self.out[-1][1])
+        self.tap(b, "июнь")
+        self.assertEqual(self.prices.calls[-1][:3], ("KJA", "AER", "2027-06"))
+        b.on_text(1, "в Тбилиси туда и обратно")
+        self.assertIn("Красноярск ⇄ Тбилиси", self.out[-1][1])
+        b.on_text(1, "Краснаярск март")
+        self.assertIn("Возможно, это Красноярск?", self.out[-1][1])
+
+    def test_months_cross_year(self):
+        b = self.make()
+        self.clock.t += 280 * 86400  # ноябрь 2027
+        rows = [x for row, _ in b.months("%s") for x in row]
+        self.assertEqual([(x["text"], x["callback_data"]) for x in rows[:3]],
+                         [("ноябрь", "2027-11"), ("декабрь", "2027-12"), ("январь 2028", "2028-01")])
+
+    def test_forged_and_old_buttons(self):
+        b = self.make()
+        for data in ("", "m", "m:f:YKS:MOW:2027-13:0", "m:f:YKS:YKS:2027-03:0", "m:f:YKS:XXX:2027-03:0", "m:x:YKS:MOW:2027-03:0", "h:f:XXX:",
+                     "h::YKS:", "d:f:YKS", "b:7", "b:50:2027-06:9", "b:50:2027-06:", "b:50:2027-06:1", "radar_off:x", "radar_off:1;DROP"):
+            with self.subTest(data):
+                b.on_update({"callback_query": {"id": "1", "from": {"id": 1}, "data": data}})
+                self.assertIn("устарела", self.out[-1][1])
+        b.on_update({"callback_query": {"id": "1", "from": {"id": 1}, "data": "m:f:YKS:MOW:2027-01:0"}})
+        self.assertIn("Выберите месяц", self.out[-1][1])
+        self.assertEqual(self.prices.calls, [])
+        self.store.set(1, home="YKS")
+        for data in ("b:50:2027-06:", "m:f:YKS:MOW:2027-03:"):
+            b.on_button(1, data)
+            self.assertIn("устарела", self.out[-1][1])
+
+
+class WorkerTest(unittest.TestCase):
+    def test_people_do_not_wait_for_each_other_and_order_is_kept(self):
+        gate, done, seen = threading.Event(), threading.Event(), []
+
+        def handler(uid, item):
+            if uid == 1:
+                gate.wait(5)
+            seen.append((uid, item))
+            if item == "сбой":
+                raise RuntimeError
+            if item == "конец":
+                done.set()
+        d = Dispatcher(handler, workers=2, per_user=4)
+        with self.assertLogs("travelbot", "ERROR"):
+            self.assertEqual([d.submit(1, i) for i in ("а", "сбой", "б", "конец", "лишнее")], [True] * 4 + [False])
+            self.assertTrue(d.submit(2, "в"))
+            for _ in range(200):
+                if seen:
+                    break
+                time.sleep(0.01)
+            self.assertEqual(seen, [(2, "в")])
+            gate.set()
+            self.assertTrue(done.wait(5))
+            d.pool.shutdown()
+        self.assertEqual([i for u, i in seen if u == 1], ["а", "сбой", "б", "конец"])
+        self.assertEqual((d.size, d.queues), (0, {}))
+
+
+class BackupTest(unittest.TestCase):
+    def test_daily_copy_and_rotation(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = Store(os.path.join(d, "a.sqlite3"))
+            s.set(5, home="YKS")
+            folder = Path(d, "backup")
+            self.assertEqual([s.backup(folder, "2027-02-%02d" % i) for i in (1, 1, *range(2, 10))], [True, False] + [True] * 8)
+            names = sorted(p.name for p in folder.iterdir())
+            self.assertEqual((len(names), names[0]), (7, "travel-2027-02-03.sqlite3"))
+            self.assertEqual((folder / names[-1]).stat().st_mode & 0o077, 0)
+            copy = sqlite3.connect(folder / names[-1])
+            self.assertEqual(copy.execute("SELECT home FROM users WHERE id=5").fetchone()[0], "YKS")
+            copy.close()
+
+
 class BudgetTest(Base):
     def test_total_for_party_fits(self):
         p = FakePrices([Fare(20000, "2027-06-01", "2027-06-08"), Fare(1000, "2027-06-01", "2027-06-02")])
         r = budget.pick(p, "YKS", "2027-06", 150000, 7, 2, "russia", TODAY)
         self.assertTrue(r)
         self.assertTrue(all(o.total <= 150000 and o.flight == 40000 and o.fare.nights == 7 for o in r))
-        self.assertTrue(all(not geo.CITIES[o.code][2] for o in r))
+        self.assertTrue(all(not geo.DEST[o.code][1] for o in r))
         self.assertEqual([o.total for o in r], sorted(o.total for o in r))
         kzn = next(o for o in r if o.code == "KZN")
         self.assertEqual((kzn.stay, kzn.daily), (4500 * 7, 3500 * 7 * 2))
@@ -361,7 +488,7 @@ class ChatStationTest(Base):
     def test_disabled_module_keeps_bot_working(self):
         b = self.make(cfg=Config())
         b.on_text(1, "/start " + CS)
-        self.assertEqual(len(self.out), 1)
+        self.assertEqual(len(self.out), 2)
         self.assertFalse(b.attribution.order("tp", "1", CS, 1, "confirmed", NOW))
         self.assertEqual(self.store.q("SELECT * FROM events"), [])
 

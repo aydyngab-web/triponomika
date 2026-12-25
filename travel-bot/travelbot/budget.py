@@ -29,8 +29,8 @@ def where(text):
 
 def pick(prices, origin, month, budget, nights, people, zone, today):
     """Варианты, которые помещаются в бюджет целиком, от самых выгодных. Unavailable, если цен нет ни по одному."""
-    codes = [c for c, x in geo.CITIES.items() if c != origin and
-             (zone == "all" or (zone == "abroad" and x[2]) or (zone == "russia" and not x[2]) or (zone == "sea" and x[3]))]
+    codes = [c for c, x in geo.DEST.items() if c != origin and
+             (zone == "all" or (zone == "abroad" and x[1]) or (zone == "russia" and not x[1]) or (zone == "sea" and x[2]))]
 
     def load(code):
         try:
@@ -48,7 +48,7 @@ def pick(prices, origin, month, budget, nights, people, zone, today):
         for f in fares or []:
             if f.nights < 1 or abs(f.nights - nights) > 2:
                 continue
-            _, _, _, _, hotel, daily = geo.CITIES[code]
+            *_, hotel, daily = geo.DEST[code]
             o = Option(code, f, f.price * people, hotel * f.nights * ((people + 1) // 2), daily * f.nights * people)
             if best is None or o.total < best.total:
                 best = o

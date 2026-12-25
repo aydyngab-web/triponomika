@@ -31,7 +31,7 @@ def tp_call(token, path, data=None, opener=urllib.request.urlopen):
     req = urllib.request.Request(API + path, data=json.dumps(data).encode() if data is not None else None,
                                  headers={"X-Access-Token": token, "Content-Type": "application/json"})
     try:
-        with opener(req, timeout=20) as r:
+        with opener(req, timeout=10) as r:
             return json.load(r)
     except Exception as ex:
         raise Unavailable(type(ex).__name__) from None  # без текста: в нём могут быть данные запроса
@@ -43,6 +43,7 @@ class Prices:
     def __init__(self, token, call=tp_call, clock=time.time):
         self.token, self.call, self.clock = token, call, clock
         self.cache, self.lock = {}, threading.Lock()
+        self.slots = threading.BoundedSemaphore(8)  # не больше запросов к источнику сразу
 
     def fares(self, origin, dest, when, round_trip, today):
         if not self.token:
@@ -53,9 +54,10 @@ class Prices:
         if hit and self.clock() - hit[0] < self.TTL:
             rows = hit[1]
         else:
-            res = self.call(self.token, "/aviasales/v3/prices_for_dates?" + urllib.parse.urlencode({
-                "origin": origin, "destination": dest, "departure_at": when, "currency": "rub", "sorting": "price",
-                "one_way": "false" if round_trip else "true", "limit": 100}))
+            with self.slots:
+                res = self.call(self.token, "/aviasales/v3/prices_for_dates?" + urllib.parse.urlencode({
+                    "origin": origin, "destination": dest, "departure_at": when, "currency": "rub", "sorting": "price",
+                    "one_way": "false" if round_trip else "true", "limit": 100}))
             if not isinstance(res, dict) or res.get("success") is False or not isinstance(res.get("data"), list):
                 raise Unavailable("неверный ответ")
             rows = [f for f in map(lambda x: self._fare(x, round_trip), res["data"]) if f]
