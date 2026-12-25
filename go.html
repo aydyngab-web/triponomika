@@ -1,5 +1,5 @@
 <!doctype html><html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><meta name="referrer" content="origin"><title>Переход к сервису · Трипономика</title>
+<meta name="robots" content="noindex"><meta name="referrer" content="origin"><link rel="preconnect" href="https://tp.media"><title>Переход к сервису · Трипономика</title>
 <style>*{box-sizing:border-box}body{margin:0;background:#eff4fa;color:#122748;font:16px/1.5 system-ui,sans-serif}main{max-width:480px;margin:auto;padding:22px 16px}header{font-weight:750;color:#194fc7}section{background:#fff;border-radius:20px;padding:20px;margin:16px 0;box-shadow:0 3px 12px #12336312}h1{font-size:24px;line-height:1.25;margin:0 0 6px}p{margin:0 0 16px;color:#41587c}a.go{display:block;text-align:center;background:#2056d7;color:#fff;text-decoration:none;font-weight:650;border-radius:14px;padding:15px;margin:8px 0}small{display:block;color:#536784;overflow-wrap:anywhere;margin-top:12px}footer{font-size:13px;color:#536784}</style></head>
 <body><main><header>✈ Трипономика</header><div id="list"></div>
 <footer>Поиск и оплата проходят на сайте сервиса. Сервис может заплатить Трипономике комиссию, для вас цена не меняется.</footer>
@@ -24,5 +24,10 @@ for(const k of Object.hasOwn(S,s)?[s]:Object.keys(S)){
  go.href='https://tp.media/r?'+new URLSearchParams({campaign_id:x.c,erid:x.erid,marker:T.marker,p:x.p,sub_id:sub,trs:T.trs,u:url});
  add(box,'small','Реклама. '+x.adv+', erid: '+x.erid);
  document.getElementById('list').append(box);
+ if(s===k){ // пришли за одним сервисом: открываем сами, кнопка остаётся запасной
+  go.textContent='Открываем '+x.name+'…';
+  setTimeout(()=>location.replace(go.href),1000);
+  setTimeout(()=>{go.textContent='Открыть '+x.name},5000);
+ }
 }
 </script></body></html>
