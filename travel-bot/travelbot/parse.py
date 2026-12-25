@@ -40,7 +40,7 @@ def when(text, today):
     if month is None:
         return None
     if not 1 <= month <= 12:
-        raise Unclear("Не понял дату. Напишите, например: 15 марта.")
+        raise Unclear("Дата не распознана. Напишите, например: 15 марта.")
     y = int(year) if year else today.year
     if not year and (month, day or 31) < (today.month, today.day):
         y += 1
@@ -56,16 +56,16 @@ def when(text, today):
             raise Unclear("Эта дата уже прошла. Укажите будущую дату.")
         result = first.isoformat()
     if (first - today).days > 360:
-        raise Unclear("Билеты ищу не дальше чем на год вперёд.")
+        raise Unclear("Поиск работает не дальше чем на год вперёд.")
     return result
 
 
 def trip(text, home, today):
     found = geo.find(text)
     if not found:
-        raise Unclear("Не нашёл город. Напишите, например: Якутск Москва март.")
+        raise Unclear("Город не распознан. Напишите, например: Якутск Москва март.")
     if len(found) > 2:
-        raise Unclear("Вижу больше двух городов. Напишите один маршрут.")
+        raise Unclear("В запросе больше двух городов. Напишите один маршрут.")
     if len(found) == 2:
         (_, a, _), (_, b, b_from) = found
         if b_from:

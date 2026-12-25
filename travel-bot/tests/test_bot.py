@@ -173,7 +173,7 @@ class DialogTest(Base):
         self.assertEqual(self.urls(), ["https://www.aviasales.ru/search/YKS0503MOW1"])
         b.on_text(1, B_BUDGET)
         b.on_text(1, "из Якутска 150 000 июнь")
-        self.assertIn("подбор не считаю", self.out[-1][1])
+        self.assertIn("подбор не рассчитан", self.out[-1][1])
 
     def test_ad_note_visible_with_partner_links(self):
         b = self.make(cfg=Config(partner_links=True, tp_token="t", tp_marker="1", tp_trs="2"))
@@ -235,7 +235,7 @@ class BudgetTest(Base):
         b.on_text(1, "150 000 июнь")
         self.assertIn("Откуда", self.out[-1][1])
         b.on_text(1, "из Якутска 150 000 июнь 7 дней вдвоём")
-        self.assertIn("наша оценка", self.out[-1][1])
+        self.assertIn("примерная оценка", self.out[-1][1])
         self.assertEqual(len(self.urls()), 3)
         self.assertTrue(all(u.endswith("08062") for u in self.urls()))  # поиск сразу на двоих
 
@@ -285,7 +285,7 @@ class RadarTest(Base):
         for m in ("апрель", "май", "июнь", "июль", "август"):
             b.on_text(1, B_RADAR)
             b.on_text(1, "Якутск Москва " + m)
-        self.assertIn("Можно следить", self.out[-1][1])
+        self.assertIn("Одновременно работает", self.out[-1][1])
         rows = self.store.q("SELECT * FROM radars")
         self.assertEqual(len(rows), MAX_RADARS)
         cb = lambda uid: b.on_update({"callback_query": {"id": "1", "from": {"id": uid}, "data": "radar_off:%d" % rows[0]["id"]}})
