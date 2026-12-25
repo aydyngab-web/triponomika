@@ -175,7 +175,7 @@ class Bot:
             blocks.append("<b>%s</b>, %s: около %s\nБилеты %s, жильё %s, еда и прочее %s" % (
                 geo.name(o.code), self.dates(o.fare), rub(o.total), rub(o.flight), rub(o.stay), rub(o.daily)))
             buttons.append(self.button(uid, PROVIDERS["aviasales"], "Билеты: %s" % geo.name(o.code),
-                                       aviasales(origin, o.code, o.fare.depart, o.fare.back)))
+                                       aviasales(origin, o.code, o.fare.depart, o.fare.back, people)))
         self.reply(uid, "Из города %s, взрослых: %d, до %s\n\n%s\n\nБилеты по недавним поискам Авиасейлс. Жильё, еда и прочее: "
                    "наша оценка, а не цены сервисов. Страховка и визы не включены." % (
                        geo.name(origin), people, rub(amount), "\n\n".join(blocks)), buttons)

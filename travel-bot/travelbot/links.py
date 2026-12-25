@@ -13,11 +13,11 @@ class Link:
     note: str = ""
 
 
-def aviasales(origin, dest, depart=None, back=None):
+def aviasales(origin, dest, depart=None, back=None, people=1):
     ddmm = lambda d: d[8:10] + d[5:7] if d else ""
     if not depart:
         return "https://www.aviasales.ru/"
-    return "https://www.aviasales.ru/search/%s%s%s%s1" % (origin, ddmm(depart), dest, ddmm(back))
+    return "https://www.aviasales.ru/search/%s%s%s%s%d" % (origin, ddmm(depart), dest, ddmm(back), people)
 
 
 class Links:

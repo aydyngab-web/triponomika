@@ -237,6 +237,7 @@ class BudgetTest(Base):
         b.on_text(1, "из Якутска 150 000 июнь 7 дней вдвоём")
         self.assertIn("наша оценка", self.out[-1][1])
         self.assertEqual(len(self.urls()), 3)
+        self.assertTrue(all(u.endswith("08062") for u in self.urls()))  # поиск сразу на двоих
 
 
 class RadarTest(Base):

@@ -4,6 +4,7 @@ import logging
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 from .bot import Bot
 from .catalog import Catalog
 from .chatstation import Attribution
@@ -58,6 +59,8 @@ def main():
             log.warning("getUpdates: %s", type(ex).__name__)
             time.sleep(5)
             continue
+        if cfg.heartbeat:
+            Path(cfg.heartbeat).touch()  # Telegram отвечает: по времени файла следит мониторинг
         for u in updates:
             offset = u["update_id"] + 1
             store.meta("offset", offset)
