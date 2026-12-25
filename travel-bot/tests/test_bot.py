@@ -150,6 +150,16 @@ class LinksTest(unittest.TestCase):
             bad = lambda *a: {"result": {"links": [{"code": "success", "partner_url": url}]}}
             self.assertEqual(Links(self.ON, bad).make(self.P).url, self.P.url)
 
+    def test_site_mode(self):
+        links = Links(Config(site="https://site.test/go.html", partner_links=True, tp_token="t", tp_marker="1", tp_trs="2"),
+                      lambda *a: self.fail("сеть не нужна"))
+        link = links.make(self.P, aviasales("YKS", "MOW", "2027-03-05", people=2), CS)
+        self.assertEqual((link.url, link.note), ("https://site.test/go.html?s=aviasales&f=YKS0503MOW2&c=" + CS, ""))
+        self.assertEqual(links.make(PROVIDERS["ostrovok"]).url, "https://site.test/go.html?s=ostrovok")
+        for bad in ("http://site.test/", "https://site.test/?a=1", "https://u@site.test/"):
+            with self.assertRaises(ValueError):
+                load({"TRAVEL_SITE": bad})
+
     def test_foreign_address_rejected(self):
         with self.assertRaises(ValueError):
             Links(Config()).make(self.P, "https://evil.test/")

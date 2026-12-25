@@ -3,7 +3,7 @@
 import re
 import time
 from dataclasses import dataclass
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 from .prices import tp_call
 
 
@@ -30,6 +30,13 @@ class Links:
         url = url or provider.url
         if urlsplit(url).scheme != "https" or urlsplit(url).hostname != urlsplit(provider.url).hostname:
             raise ValueError("адрес не принадлежит сервису")
+        if self.cfg.site:  # партнёрская ссылка и пометка «Реклама» стоят на странице сайта
+            q = {"s": provider.key}
+            if provider.key == "aviasales" and "/search/" in url:
+                q["f"] = url.rsplit("/", 1)[1]
+            if campaign:
+                q["c"] = campaign
+            return Link(self.cfg.site + "?" + urlencode(q))
         if not self.cfg.can_partner:
             return Link(url)
         sub = campaign or "travel"

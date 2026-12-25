@@ -1,5 +1,6 @@
 """Настройки только из окружения. Секреты не выводятся в журнал."""
 import os
+import re
 from dataclasses import dataclass, field
 
 
@@ -14,6 +15,7 @@ class Config:
     providers: tuple = ("aviasales",)
     chatstation: bool = False
     heartbeat: str = ""
+    site: str = ""
 
     @property
     def can_partner(self):
@@ -22,8 +24,11 @@ class Config:
 
 def load(env=None):
     e = os.environ if env is None else env
+    site = (e.get("TRAVEL_SITE") or "").strip()
+    if site and not re.fullmatch(r"https://[A-Za-z0-9.-]+/[A-Za-z0-9._/-]*", site):
+        raise ValueError("TRAVEL_SITE: нужен адрес https без параметров")
     get = lambda k, d="": (e.get("TRAVEL_" + k) or d).strip()
     return Config(token=get("BOT_TOKEN"), db=get("DB", "travel.sqlite3"), tp_token=get("TP_TOKEN"),
                   tp_marker=get("TP_MARKER"), tp_trs=get("TP_TRS"), partner_links=get("PARTNER_LINKS") == "1",
                   providers=tuple(p.strip() for p in get("PROVIDERS", "aviasales").split(",") if p.strip()),
-                  chatstation=get("CHATSTATION") == "1", heartbeat=get("HEARTBEAT"))
+                  chatstation=get("CHATSTATION") == "1", heartbeat=get("HEARTBEAT"), site=site)
