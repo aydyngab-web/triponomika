@@ -8,6 +8,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from urllib.parse import parse_qs, urlencode, urlsplit
 from travelbot import budget, geo, parse
 from travelbot.bot import B_ALL, B_BUDGET, B_HOME, B_HOTELS, B_RADAR, MAX_RADARS, Bot
 from travelbot.catalog import PROVIDERS, Catalog
@@ -42,7 +43,8 @@ class Clock:
 
 
 def partner_call(token, path, data=None):
-    return {"result": {"links": [{"code": "success", "partner_url": "https://example.test/x?erid=TESTerid1"}]}}
+    q = {"campaign_id": "7", "erid": "TESTerid1", "marker": data["marker"], "p": "9", "sub_id": "travel", "trs": data["trs"], "u": data["links"][0]["url"]}
+    return {"result": {"links": [{"code": "success", "partner_url": "https://tp.media/r?" + urlencode(q)}]}}
 
 
 class Base(unittest.TestCase):
@@ -156,19 +158,40 @@ class LinksTest(unittest.TestCase):
         self.assertEqual((link.url, link.note), (self.P.url, ""))
 
     def test_partner_link_is_marked_and_carries_campaign(self):
-        seen = []
-        links = Links(self.ON, lambda *a: seen.append(a[2]) or partner_call(*a))
-        for _ in range(2):
-            self.assertIn("Реклама. Авиасейлс (aviasales.ru), erid: TESTerid1", links.make(self.P, campaign=CS).note)
-        self.assertEqual([s["links"][0]["sub_id"] for s in seen], [CS])
+        calls = []
+        links = Links(self.ON, lambda *a: calls.append(a) or partner_call(*a), Clock())
+        for people in (1, 2):
+            url = aviasales("YKS", "MOW", "2027-03-05", people=people)
+            link = links.make(self.P, url, CS)
+            q = parse_qs(urlsplit(link.url).query)
+            self.assertEqual((q["u"], q["sub_id"], q["marker"], q["trs"], q["erid"]), ([url], [CS], ["1"], ["2"], ["TESTerid1"]))
+            self.assertIn("Реклама. Авиасейлс (aviasales.ru), erid: TESTerid1", link.note)
+        self.assertEqual(len(calls), 1)
 
-    def test_without_erid_falls_back_to_plain(self):
-        for url in ("https://example.test/x", "http://example.test/x?erid=a"):
+    def test_bad_answer_gives_plain_link(self):
+        for url in ("https://tp.media/r?u=https://www.aviasales.ru/", "http://tp.media/r?erid=a&u=https://www.aviasales.ru/",
+                    "https://evil.test/r?erid=a&u=https://www.aviasales.ru/", "https://tp.media/r?erid=a&u=https://evil.test/"):
             bad = lambda *a: {"result": {"links": [{"code": "success", "partner_url": url}]}}
             self.assertEqual(Links(self.ON, bad).make(self.P).url, self.P.url)
 
+    def test_outage_keeps_known_links_and_retries(self):
+        clock, state = Clock(), {"ok": False}
+
+        def call(*a):
+            if not state["ok"]:
+                raise Unavailable
+            return partner_call(*a)
+        links = Links(self.ON, call, clock)
+        self.assertEqual(links.make(self.P).note, "")
+        state["ok"] = True
+        clock.t += 301
+        self.assertTrue(links.make(self.P).note)
+        state["ok"] = False
+        clock.t += 8 * 86400
+        self.assertTrue(links.make(self.P).note)
+
     def test_site_mode(self):
-        links = Links(Config(site="https://site.test/go.html", partner_links=True, tp_token="t", tp_marker="1", tp_trs="2"),
+        links = Links(Config(site="https://site.test/go.html"),
                       lambda *a: self.fail("сеть не нужна"))
         link = links.make(self.P, aviasales("YKS", "MOW", "2027-03-05", people=2), CS)
         self.assertEqual((link.url, link.note), ("https://site.test/go.html?s=aviasales&f=YKS0503MOW2&c=" + CS, ""))
