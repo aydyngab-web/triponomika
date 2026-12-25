@@ -10,6 +10,7 @@ from .prices import Unavailable
 
 B_FLIGHTS, B_HOTELS, B_RADAR = CATEGORIES["flights"], CATEGORIES["hotels"], "🔔 Радар цен"
 B_BUDGET, B_ALL, B_HOME = "💰 Подбор по бюджету", "🧭 Все сервисы", "📍 Мой город"
+EXTRAS = (("hotels", "🏨 Отель"), ("transfers", "🚕 Трансфер"), ("insurance", "🛡 Страховка"))
 MAX_RADARS, RADAR_EVERY = 5, 6 * 3600
 PRICE_NOTE = "Цены из недавних поисков Авиасейлс, на одного. Точную цену и наличие проверьте на сайте."
 ASK = {
@@ -44,6 +45,16 @@ class Bot:
     def button(self, uid, provider, text, url=None):
         link = self.links.make(provider, url, self.store.user(uid)["campaign"])
         return [{"text": text, "url": link.url}], link.note
+
+    def extras(self, uid):
+        """Ряд «к поездке» под билетами: по одному подключённому сервису на раздел."""
+        row, notes = [], []
+        for category, label in EXTRAS:
+            for p in self.catalog.providers(category)[:1]:
+                buttons, note = self.button(uid, p, label)
+                row += buttons
+                notes += [note] if note else []
+        return [(row, "\n".join(notes))] if row else []
 
     def reply(self, uid, text, buttons=None):
         """buttons: список (ряд кнопок, рекламная пометка). Пометки всегда попадают в текст сообщения."""
@@ -132,10 +143,10 @@ class Bot:
             fares = self.prices.fares(t.origin, t.dest, t.when, t.round_trip, self.today())
         except Unavailable:
             return self.reply(uid, title + "\nЦены сейчас недоступны. Их можно посмотреть на сайте.",
-                              [self.button(uid, p, "Открыть Авиасейлс", fallback)])
+                              [self.button(uid, p, "Открыть Авиасейлс", fallback)] + self.extras(uid))
         if not fares:
             return self.reply(uid, title + "\nНедавних цен по этому маршруту нет. Проверьте на сайте или выберите другой месяц.",
-                              [self.button(uid, p, "Открыть Авиасейлс", fallback)])
+                              [self.button(uid, p, "Открыть Авиасейлс", fallback)] + self.extras(uid))
         best, seen = [], set()
         for f in fares:
             if (f.depart, f.back) not in seen:
@@ -146,7 +157,7 @@ class Bot:
                  for f in best]
         self.reply(uid, title + "\n\n" + "\n".join(lines) + "\n\n" + PRICE_NOTE,
                    [self.button(uid, p, "%s · от %s" % (self.dates(f), rub(f.price)), aviasales(t.origin, t.dest, f.depart, f.back))
-                    for f in best])
+                    for f in best] + self.extras(uid))
 
     @staticmethod
     def dates(f):
@@ -178,7 +189,7 @@ class Bot:
                                        aviasales(origin, o.code, o.fare.depart, o.fare.back, people)))
         self.reply(uid, "Из города %s, взрослых: %d, до %s\n\n%s\n\nБилеты по недавним поискам Авиасейлс. Жильё, еда и прочее: "
                    "примерная оценка, а не цены сервисов. Страховка и визы не включены." % (
-                       geo.name(origin), people, rub(amount), "\n\n".join(blocks)), buttons)
+                       geo.name(origin), people, rub(amount), "\n\n".join(blocks)), buttons + self.extras(uid))
 
     # --- радар ---
     def do_radar(self, uid, user, text):

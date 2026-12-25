@@ -180,7 +180,7 @@ class DialogTest(Base):
         b = self.make(FakePrices(down=True))
         b.on_text(1, "Якутск Москва 5 марта")
         self.assertNotIn("₽", self.out[-1][1])
-        self.assertEqual(self.urls(), ["https://www.aviasales.ru/search/YKS0503MOW1"])
+        self.assertEqual(self.urls(), ["https://www.aviasales.ru/search/YKS0503MOW1", "https://ostrovok.ru/"])
         b.on_text(1, B_BUDGET)
         b.on_text(1, "из Якутска 150 000 июнь")
         self.assertIn("подбор не рассчитан", self.out[-1][1])
@@ -189,6 +189,18 @@ class DialogTest(Base):
         b = self.make(cfg=Config(partner_links=True, tp_token="t", tp_marker="1", tp_trs="2"))
         b.on_text(1, "Якутск Москва март")
         self.assertEqual(self.out[-1][1].count("Реклама."), 1)
+
+    def test_trip_extras_under_tickets(self):
+        site = "https://site.test/go.html"
+        b = self.make(cfg=Config(providers=tuple(PROVIDERS), site=site))
+        b.on_text(1, "Якутск Москва март")
+        rows = self.out[-1][2]["inline_keyboard"]
+        self.assertEqual([x["text"] for x in rows[-1]], ["🏨 Отель", "🚕 Трансфер", "🛡 Страховка"])
+        self.assertEqual([x["url"] for x in rows[-1]], [site + "?s=" + k for k in ("ostrovok", "kiwitaxi", "cherehapa")])
+        self.assertIn("s=aviasales", rows[0][0]["url"])
+        b = self.make(cfg=Config())
+        b.on_text(1, "Якутск Москва март")
+        self.assertEqual(len(self.out[-1][2]["inline_keyboard"]), 2)  # неподключённых кнопок нет
 
     def test_home(self):
         b = self.make()
@@ -246,8 +258,8 @@ class BudgetTest(Base):
         self.assertIn("Откуда", self.out[-1][1])
         b.on_text(1, "из Якутска 150 000 июнь 7 дней вдвоём")
         self.assertIn("примерная оценка", self.out[-1][1])
-        self.assertEqual(len(self.urls()), 3)
-        self.assertTrue(all(u.endswith("08062") for u in self.urls()))  # поиск сразу на двоих
+        self.assertEqual(len(self.urls()), 4)
+        self.assertTrue(all(u.endswith("08062") for u in self.urls()[:3]))  # поиск сразу на двоих
 
 
 class RadarTest(Base):
